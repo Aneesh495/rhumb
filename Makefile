@@ -16,15 +16,7 @@ build-dev:
 	$(V) -path "$(V_MODULE_PATH)" -g -o bin/rhumb src/main.v
 
 test:
-	$(V) test src/core
-	$(V) test src/graph
-	$(V) test src/routing
-	$(V) test src/matcher
-	$(V) test src/tiles
-	$(V) test src/formats
-	$(V) test src/navigation
-	$(V) test src/server
-	$(V) test tests
+	find src -type f -name '*_test.v' -exec sh -ec 'v=$$1; paths=$$2; shift 2; for file do echo "Testing $$file"; "$$v" -path "$$paths" "$$file"; done' sh "$(V)" "$(V_MODULE_PATH)" {} +
 
 bench:
 	mkdir -p bin
