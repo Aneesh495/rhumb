@@ -1,6 +1,7 @@
 CC ?= clang
 V ?= v
 VFLAGS ?= -prod
+V_MODULE_PATH ?= @vlib|@vmodules|$(CURDIR)/src
 
 .PHONY: all build test clean bench fmt lint run
 
@@ -8,11 +9,11 @@ all: build
 
 build:
 	mkdir -p bin
-	$(V) $(VFLAGS) -o bin/rhumb src/main.v
+	$(V) -path "$(V_MODULE_PATH)" $(VFLAGS) -o bin/rhumb src/main.v
 
 build-dev:
 	mkdir -p bin
-	$(V) -g -o bin/rhumb src/main.v
+	$(V) -path "$(V_MODULE_PATH)" -g -o bin/rhumb src/main.v
 
 test:
 	$(V) test src/core
