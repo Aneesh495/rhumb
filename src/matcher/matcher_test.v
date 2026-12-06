@@ -75,8 +75,8 @@ fn test_map_matcher_noisy_trajectory() {
 		},
 	]
 
-	matcher := new_map_matcher()
-	result := matcher.match_trajectory(&g, trajectory, car) or { panic('map match failed') }
+	map_matcher := new_map_matcher()
+	result := map_matcher.match_trajectory(&g, trajectory, car) or { panic('map match failed') }
 
 	assert result.matched_points.len == 4
 	assert result.matched_edges.len >= 1
