@@ -20,7 +20,7 @@ test:
 
 bench:
 	mkdir -p bin
-	$(V) -prod -o bin/bench_routing benches/bench_routing.v
+	$(V) -path "$(V_MODULE_PATH)" $(VFLAGS) -o bin/bench_routing benches/bench_routing.v
 	./bin/bench_routing
 
 fmt:
