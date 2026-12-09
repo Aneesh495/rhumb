@@ -64,6 +64,31 @@ class TestRhumbClient(unittest.TestCase):
         self.assertEqual(res.instructions[0].instruction_text, "Depart on Market St")
 
     @patch("urllib.request.urlopen")
+    def test_route_reads_the_daemon_geojson_response(self, mock_urlopen):
+        payload = {
+            "type": "FeatureCollection",
+            "features": [{
+                "type": "Feature",
+                "geometry": {"type": "LineString", "coordinates": [[-122.4, 37.7], [-122.3, 37.8]]},
+                "properties": {"distance_m": "2720.0", "duration_ms": "230800", "duration_s": "230.8"},
+            }],
+        }
+        mock_resp = mock_urlopen.return_value.__enter__.return_value
+        mock_resp.read.return_value = json.dumps(payload).encode("utf-8")
+        res = self.client.route((37.7, -122.4), (37.8, -122.3))
+        self.assertEqual(res.distance_m, 2720.0)
+        self.assertAlmostEqual(res.duration_s, 230.8)
+        self.assertEqual([p.to_tuple() for p in res.geometry], [(37.7, -122.4), (37.8, -122.3)])
+        self.assertEqual(res.instructions, [])
+
+    @patch("urllib.request.urlopen")
+    def test_empty_geojson_route_is_not_a_zero_distance_success(self, mock_urlopen):
+        mock_resp = mock_urlopen.return_value.__enter__.return_value
+        mock_resp.read.return_value = b'{"type":"FeatureCollection","features":[]}'
+        with self.assertRaisesRegex(RhumbError, "Expected a single GeoJSON route"):
+            self.client.route((37.7, -122.4), (37.8, -122.3))
+
+    @patch("urllib.request.urlopen")
     def test_match(self, mock_urlopen):
         payload = {
             "total_distance_m": 1104.8,
