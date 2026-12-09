@@ -134,5 +134,24 @@ class TestRhumbClient(unittest.TestCase):
         self.assertEqual(len(iso.boundary), 2)
         self.assertEqual(iso.max_seconds, 300)
 
+    @patch("urllib.request.urlopen")
+    def test_isochrone_decodes_the_daemon_geojson_boundary(self, mock_urlopen):
+        response = mock_urlopen.return_value.__enter__.return_value
+        response.read.return_value = json.dumps({
+            "type": "FeatureCollection",
+            "features": [{
+                "type": "Feature",
+                "geometry": {"type": "Polygon",
+                             "coordinates": [[[-122.4, 37.7], [-122.3, 37.8], [-122.4, 37.7]]]},
+                "properties": {"time_ms": 45000},
+            }],
+        }).encode("utf-8")
+        result = self.client.isochrone((37.7, -122.4), max_duration_seconds=45)
+        self.assertEqual(result.max_seconds, 45)
+        self.assertEqual([p.to_tuple() for p in result.boundary],
+                         [(37.7, -122.4), (37.8, -122.3), (37.7, -122.4)])
+        with self.assertRaisesRegex(RhumbError, "Invalid GeoJSON isochrone"):
+            self.client.isochrone((37.7, -122.4), max_duration_seconds=50)
+
 if __name__ == "__main__":
     unittest.main()
