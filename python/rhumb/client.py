@@ -171,8 +171,22 @@ class RhumbClient:
             raise RhumbError(f"Rhumb isochrone error: {data['error']}")
 
         boundary = []
-        for pt in data.get("boundary", []):
-            boundary.append(Coord(lat=float(pt["lat"]), lon=float(pt["lon"])))
+        if data.get("type") == "FeatureCollection":
+            try:
+                (feature,) = data["features"]
+                geometry = feature["geometry"]
+                if geometry["type"] != "Polygon":
+                    raise ValueError("expected Polygon")
+                if feature["properties"]["time_ms"] != max_duration_seconds * 1000:
+                    raise ValueError("unexpected time bucket")
+                # The SDK exposes a single boundary, not polygon holes.
+                (outer_ring,) = geometry["coordinates"]
+                boundary = [Coord(lat=float(lat), lon=float(lon)) for lon, lat in outer_ring]
+            except (KeyError, TypeError, ValueError) as exc:
+                raise RhumbError("Invalid GeoJSON isochrone for the requested duration") from exc
+        else:
+            for pt in data.get("boundary", []):
+                boundary.append(Coord(lat=float(pt["lat"]), lon=float(pt["lon"])))
 
         return Isochrone(
             center=Coord(lat=center[0], lon=center[1]),
