@@ -53,6 +53,25 @@ class RhumbClient:
         if "error" in data:
             raise RhumbError(f"Rhumb routing error: {data['error']}")
 
+        if data.get("type") == "FeatureCollection":
+            features = data.get("features", [])
+            if len(features) != 1:
+                raise RhumbError("Expected a single GeoJSON route")
+            feature = features[0]
+            geometry = feature.get("geometry", {})
+            if geometry.get("type") != "LineString":
+                raise RhumbError("Expected a LineString for the GeoJSON route")
+            props = feature.get("properties", {})
+            try:
+                return RouteResult(
+                    distance_m=float(props["distance_m"]),
+                    duration_s=float(props["duration_ms"]) / 1000.0,
+                    geometry=[Coord(lat=float(lat), lon=float(lon))
+                              for lon, lat in geometry["coordinates"]],
+                )
+            except (KeyError, TypeError, ValueError) as exc:
+                raise RhumbError("Invalid distance, duration, or coordinates in GeoJSON route") from exc
+
         instructions = []
         if "instructions" in data:
             for idx, inst in enumerate(data["instructions"]):
