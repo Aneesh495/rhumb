@@ -2,6 +2,7 @@ import json
 import urllib.request
 import urllib.parse
 import urllib.error
+import xml.etree.ElementTree as ET
 from typing import List, Tuple, Optional, Dict, Any
 
 from .types import Coord, RouteResult, TurnInstruction, MatchResult, MatchedPoint, Isochrone
@@ -102,17 +103,22 @@ class RhumbClient:
         search_radius_m: float = 50.0
     ) -> MatchResult:
         """Map-match raw GPS trajectory coordinates onto the road network using HMM Viterbi decoding."""
-        payload = {
-            "search_radius": search_radius_m,
-            "points": [{"lat": p[0], "lon": p[1]} for p in points]
-        }
-        body = json.dumps(payload).encode("utf-8")
+        if search_radius_m != 50.0:
+            raise RhumbError("The daemon uses a fixed 50 m map-matching search radius")
+        root = ET.Element("gpx", version="1.1", creator="rhumb-python",
+                          xmlns="http://www.topografix.com/GPX/1/1")
+        segment = ET.SubElement(ET.SubElement(root, "trk"), "trkseg")
+        for lat, lon in points:
+            # The daemon's GPX reader expects one track point per line.
+            ET.SubElement(segment, "trkpt", lat=str(lat), lon=str(lon))
+        ET.indent(root)
+        body = ET.tostring(root, encoding="utf-8", xml_declaration=True)
         url = f"{self.base_url}/api/v1/match"
         req = urllib.request.Request(
             url,
             data=body,
             headers={
-                "Content-Type": "application/json",
+                "Content-Type": "application/gpx+xml",
                 "User-Agent": "Rhumb-Python-Client/0.1.0"
             }
         )
@@ -124,6 +130,22 @@ class RhumbClient:
 
         if "error" in data:
             raise RhumbError(f"Rhumb map matching error: {data['error']}")
+
+        if data.get("type") == "FeatureCollection":
+            try:
+                (feature,) = data["features"]
+                geometry = feature["geometry"]
+                if geometry["type"] != "LineString":
+                    raise ValueError("expected LineString")
+                return MatchResult(
+                    matched_points=[],
+                    total_distance_m=float(feature["properties"]["distance_m"]),
+                    average_confidence=None,
+                    matched_geometry=[Coord(lat=float(lat), lon=float(lon))
+                                      for lon, lat in geometry["coordinates"]],
+                )
+            except (KeyError, TypeError, ValueError) as exc:
+                raise RhumbError("Invalid GeoJSON map-matching result") from exc
 
         matched_pts = []
         for mp in data.get("matched_points", []):
