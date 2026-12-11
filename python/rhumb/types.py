@@ -41,7 +41,7 @@ class MatchedPoint:
 class MatchResult:
     matched_points: List[MatchedPoint]
     total_distance_m: float
-    average_confidence: float
+    average_confidence: Optional[float]
     matched_geometry: List[Coord]
 
 @dataclass

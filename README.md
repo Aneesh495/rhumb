@@ -254,7 +254,8 @@ matched = client.match([
     (37.7845, -122.4140),
     (37.7840, -122.4130)
 ])
-print(f"Matched Distance: {matched.total_distance_m:.1f} m (Confidence: {matched.average_confidence:.1%})")
+print(f"Matched distance: {matched.total_distance_m:.1f} m")
+# The daemon returns the matched geometry, not per-point matches or confidence.
 ```
 
 ### C Foreign Function Interface (ABI)

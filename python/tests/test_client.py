@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch, MagicMock
 import io
 import json
+import xml.etree.ElementTree as ET
 
 from rhumb.types import Coord, RouteResult, TurnInstruction, MatchResult, MatchedPoint, Isochrone
 from rhumb.client import RhumbClient, RhumbError
@@ -116,6 +117,38 @@ class TestRhumbClient(unittest.TestCase):
         self.assertAlmostEqual(res.average_confidence, 0.85)
         self.assertEqual(len(res.matched_points), 1)
         self.assertEqual(res.matched_points[0].edge_id, 4)
+
+    @patch("urllib.request.urlopen")
+    def test_match_uses_gpx_and_preserves_daemon_geometry(self, mock_urlopen):
+        response = mock_urlopen.return_value.__enter__.return_value
+        response.read.return_value = json.dumps({
+            "type": "FeatureCollection",
+            "features": [{
+                "type": "Feature",
+                "geometry": {"type": "LineString",
+                             "coordinates": [[-122.4, 37.7], [-122.3, 37.8]]},
+                "properties": {"distance_m": "2720.0"},
+            }],
+        }).encode()
+        result = self.client.match([(37.7, -122.4), (37.8, -122.3)])
+        request = mock_urlopen.call_args.args[0]
+        self.assertEqual(request.get_method(), "POST")
+        self.assertEqual(request.get_header("Content-type"), "application/gpx+xml")
+        self.assertEqual([n.attrib for n in ET.fromstring(request.data).findall(".//{*}trkpt")],
+                         [{"lat": "37.7", "lon": "-122.4"}, {"lat": "37.8", "lon": "-122.3"}])
+        self.assertEqual(sum(b"<trkpt" in line for line in request.data.splitlines()), 2)
+        self.assertEqual(result.total_distance_m, 2720)
+        self.assertEqual([p.to_tuple() for p in result.matched_geometry],
+                         [(37.7, -122.4), (37.8, -122.3)])
+        self.assertEqual(result.matched_points, [])
+        self.assertIsNone(result.average_confidence)
+
+    @patch("urllib.request.urlopen")
+    def test_match_rejects_a_radius_the_daemon_cannot_apply(self, mock_urlopen):
+        mock_urlopen.return_value.__enter__.return_value.read.return_value = b"{}"
+        with self.assertRaisesRegex(RhumbError, "50 m"):
+            self.client.match([(37.7, -122.4)], search_radius_m=100)
+        mock_urlopen.assert_not_called()
 
     @patch("urllib.request.urlopen")
     def test_isochrone(self, mock_urlopen):
