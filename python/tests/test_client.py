@@ -90,6 +90,24 @@ class TestRhumbClient(unittest.TestCase):
             self.client.route((37.7, -122.4), (37.8, -122.3))
 
     @patch("urllib.request.urlopen")
+    def test_route_rejects_incomplete_success_payloads(self, mock_urlopen):
+        response = mock_urlopen.return_value.__enter__.return_value
+        for body in (None, [], {}, {"distance_m": 0}, {"duration_ms": 0},
+                     {"type": "FeatureCollection", "features": None},
+                     {"type": "FeatureCollection", "features": [None]}):
+            with self.subTest(body=body):
+                response.read.return_value = json.dumps(body).encode()
+                with self.assertRaises(RhumbError):
+                    self.client.route((37.7, -122.4), (37.7, -122.4))
+
+    @patch("urllib.request.urlopen")
+    def test_route_preserves_explicit_zero_distance_and_duration(self, mock_urlopen):
+        response = mock_urlopen.return_value.__enter__.return_value
+        response.read.return_value = b'{"distance_m":0,"duration_ms":0}'
+        route = self.client.route((37.7, -122.4), (37.7, -122.4))
+        self.assertEqual((route.distance_m, route.duration_s), (0, 0))
+
+    @patch("urllib.request.urlopen")
     def test_match(self, mock_urlopen):
         payload = {
             "total_distance_m": 1104.8,
