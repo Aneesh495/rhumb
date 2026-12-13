@@ -51,16 +51,20 @@ class RhumbClient:
         except urllib.error.URLError as e:
             raise RhumbError(f"Route calculation request failed: {e}")
 
+        if not isinstance(data, dict):
+            raise RhumbError("Expected a JSON object for the route")
         if "error" in data:
             raise RhumbError(f"Rhumb routing error: {data['error']}")
 
         if data.get("type") == "FeatureCollection":
             features = data.get("features", [])
-            if len(features) != 1:
+            if not isinstance(features, list) or len(features) != 1:
                 raise RhumbError("Expected a single GeoJSON route")
             feature = features[0]
-            geometry = feature.get("geometry", {})
-            if geometry.get("type") != "LineString":
+            if not isinstance(feature, dict):
+                raise RhumbError("Expected a GeoJSON route feature object")
+            geometry = feature.get("geometry")
+            if not isinstance(geometry, dict) or geometry.get("type") != "LineString":
                 raise RhumbError("Expected a LineString for the GeoJSON route")
             props = feature.get("properties", {})
             try:
@@ -72,6 +76,12 @@ class RhumbClient:
                 )
             except (KeyError, TypeError, ValueError) as exc:
                 raise RhumbError("Invalid distance, duration, or coordinates in GeoJSON route") from exc
+
+        try:
+            distance_m = float(data["distance_m"])
+            duration_s = float(data["duration_ms"]) / 1000.0
+        except (KeyError, TypeError, ValueError) as exc:
+            raise RhumbError("Invalid or missing distance or duration in route") from exc
 
         instructions = []
         if "instructions" in data:
@@ -89,8 +99,8 @@ class RhumbClient:
                 geom.append(Coord(lat=float(pt["lat"]), lon=float(pt["lon"])))
 
         return RouteResult(
-            distance_m=float(data.get("distance_m", 0.0)),
-            duration_s=float(data.get("duration_ms", 0.0)) / 1000.0,
+            distance_m=distance_m,
+            duration_s=duration_s,
             node_path=data.get("node_path", []),
             edge_path=data.get("edge_path", []),
             geometry=geom,

@@ -1,0 +1,21 @@
+name: Verify Python SDK
+
+on: [pull_request, push]
+
+permissions:
+  contents: read
+
+jobs:
+  python-sdk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.9'
+      - name: Run SDK tests
+        run: python -m unittest discover -s tests
