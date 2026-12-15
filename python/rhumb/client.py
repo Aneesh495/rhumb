@@ -25,9 +25,15 @@ class RhumbClient:
         try:
             with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
-                return data
         except urllib.error.URLError as e:
-            raise RhumbError(f"Failed to connect to Rhumb engine at {self.base_url}: {e}")
+            raise RhumbError(f"Failed to connect to Rhumb engine at {self.base_url}: {e}") from e
+        except (UnicodeDecodeError, json.JSONDecodeError) as e:
+            raise RhumbError("Invalid JSON in Rhumb health response") from e
+        if not isinstance(data, dict):
+            raise RhumbError("Expected a JSON object for Rhumb health")
+        if "error" in data:
+            raise RhumbError(f"Rhumb health error: {data['error']}")
+        return data
 
     def route(
         self,

@@ -42,6 +42,15 @@ class TestRhumbClient(unittest.TestCase):
         self.assertEqual(data["version"], "0.1.0")
 
     @patch("urllib.request.urlopen")
+    def test_health_rejects_a_success_response_without_health_data(self, mock_urlopen):
+        response = mock_urlopen.return_value.__enter__.return_value
+        for body in (b"<html>Unavailable</html>", b"[]", b'{"error":"not ready"}'):
+            with self.subTest(body=body):
+                response.read.return_value = body
+                with self.assertRaisesRegex(RhumbError, "health"):
+                    self.client.health()
+
+    @patch("urllib.request.urlopen")
     def test_route(self, mock_urlopen):
         payload = {
             "distance_m": 2720.0,
