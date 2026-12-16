@@ -142,7 +142,12 @@ class RhumbClient:
             with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
         except urllib.error.URLError as e:
-            raise RhumbError(f"Map matching request failed: {e}")
+            raise RhumbError(f"Map matching request failed: {e}") from e
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise RhumbError("Invalid JSON in Rhumb map matching result") from exc
+
+        if not isinstance(data, dict):
+            raise RhumbError("Expected a JSON object for Rhumb map matching")
 
         if "error" in data:
             raise RhumbError(f"Rhumb map matching error: {data['error']}")
@@ -163,27 +168,30 @@ class RhumbClient:
             except (KeyError, TypeError, ValueError) as exc:
                 raise RhumbError("Invalid GeoJSON map-matching result") from exc
 
-        matched_pts = []
-        for mp in data.get("matched_points", []):
-            matched_pts.append(MatchedPoint(
-                original_lat=float(mp["original_lat"]),
-                original_lon=float(mp["original_lon"]),
-                matched_lat=float(mp["matched_lat"]),
-                matched_lon=float(mp["matched_lon"]),
-                edge_id=int(mp["edge_id"]),
-                confidence=float(mp.get("confidence", 1.0))
-            ))
+        try:
+            matched_pts = []
+            for mp in data["matched_points"]:
+                matched_pts.append(MatchedPoint(
+                    original_lat=float(mp["original_lat"]),
+                    original_lon=float(mp["original_lon"]),
+                    matched_lat=float(mp["matched_lat"]),
+                    matched_lon=float(mp["matched_lon"]),
+                    edge_id=int(mp["edge_id"]),
+                    confidence=float(mp.get("confidence", 1.0))
+                ))
 
-        geom = []
-        for g in data.get("matched_geometry", []):
-            geom.append(Coord(lat=float(g["lat"]), lon=float(g["lon"])))
+            geom = []
+            for g in data.get("matched_geometry", []):
+                geom.append(Coord(lat=float(g["lat"]), lon=float(g["lon"])))
 
-        return MatchResult(
-            matched_points=matched_pts,
-            total_distance_m=float(data.get("total_distance_m", 0.0)),
-            average_confidence=float(data.get("average_confidence", 1.0)),
-            matched_geometry=geom
-        )
+            return MatchResult(
+                matched_points=matched_pts,
+                total_distance_m=float(data["total_distance_m"]),
+                average_confidence=float(data.get("average_confidence", 1.0)),
+                matched_geometry=geom
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise RhumbError("Invalid legacy map matching result") from exc
 
     def isochrone(
         self,

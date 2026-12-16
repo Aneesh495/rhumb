@@ -171,6 +171,16 @@ class TestRhumbClient(unittest.TestCase):
         self.assertIsNone(result.average_confidence)
 
     @patch("urllib.request.urlopen")
+    def test_match_rejects_invalid_daemon_responses(self, mock_urlopen):
+        response = mock_urlopen.return_value.__enter__.return_value
+        for payload in (b"<html>unavailable</html>", b"[]", b"{}",
+                        b'{"matched_points":[{}],"total_distance_m":12}'):
+            with self.subTest(payload=payload):
+                response.read.return_value = payload
+                with self.assertRaisesRegex(RhumbError, "map.matching"):
+                    self.client.match([(37.7, -122.4), (37.8, -122.3)])
+
+    @patch("urllib.request.urlopen")
     def test_match_rejects_a_radius_the_daemon_cannot_apply(self, mock_urlopen):
         mock_urlopen.return_value.__enter__.return_value.read.return_value = b"{}"
         with self.assertRaisesRegex(RhumbError, "50 m"):
