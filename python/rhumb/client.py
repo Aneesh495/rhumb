@@ -211,7 +211,12 @@ class RhumbClient:
             with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
         except urllib.error.URLError as e:
-            raise RhumbError(f"Isochrone request failed: {e}")
+            raise RhumbError(f"Isochrone request failed: {e}") from e
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise RhumbError("Invalid JSON in Rhumb isochrone response") from exc
+
+        if not isinstance(data, dict):
+            raise RhumbError("Expected a JSON object for Rhumb isochrone")
 
         if "error" in data:
             raise RhumbError(f"Rhumb isochrone error: {data['error']}")
@@ -231,8 +236,13 @@ class RhumbClient:
             except (KeyError, TypeError, ValueError) as exc:
                 raise RhumbError("Invalid GeoJSON isochrone for the requested duration") from exc
         else:
-            for pt in data.get("boundary", []):
-                boundary.append(Coord(lat=float(pt["lat"]), lon=float(pt["lon"])))
+            try:
+                points = data["boundary"]
+                if not isinstance(points, list):
+                    raise TypeError("expected a boundary list")
+                boundary = [Coord(lat=float(pt["lat"]), lon=float(pt["lon"])) for pt in points]
+            except (KeyError, TypeError, ValueError) as exc:
+                raise RhumbError("Invalid legacy isochrone boundary") from exc
 
         return Isochrone(
             center=Coord(lat=center[0], lon=center[1]),

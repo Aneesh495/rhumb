@@ -205,6 +205,21 @@ class TestRhumbClient(unittest.TestCase):
         self.assertEqual(iso.max_seconds, 300)
 
     @patch("urllib.request.urlopen")
+    def test_isochrone_rejects_unavailable_or_incomplete_responses(self, mock_urlopen):
+        response = mock_urlopen.return_value.__enter__.return_value
+        for body in (b"<html>Unavailable</html>", bytes([255]), b"null", b"[]",
+                     b"{}", b'{"boundary":null}', b'{"boundary":[{}]}'):
+            with self.subTest(body=body):
+                response.read.return_value = body
+                with self.assertRaisesRegex(RhumbError, "[Ii]sochrone"):
+                    self.client.isochrone((37.7, -122.4))
+
+    @patch("urllib.request.urlopen")
+    def test_isochrone_preserves_an_explicit_empty_legacy_boundary(self, mock_urlopen):
+        mock_urlopen.return_value.__enter__.return_value.read.return_value = b'{"boundary":[]}'
+        self.assertEqual(self.client.isochrone((37.7, -122.4)).boundary, [])
+
+    @patch("urllib.request.urlopen")
     def test_isochrone_decodes_the_daemon_geojson_boundary(self, mock_urlopen):
         response = mock_urlopen.return_value.__enter__.return_value
         response.read.return_value = json.dumps({
