@@ -99,6 +99,15 @@ class TestRhumbClient(unittest.TestCase):
             self.client.route((37.7, -122.4), (37.8, -122.3))
 
     @patch("urllib.request.urlopen")
+    def test_route_reports_invalid_response_encoding_and_json(self, mock_urlopen):
+        response = mock_urlopen.return_value.__enter__.return_value
+        for body in (b"<html>Unavailable</html>", bytes([255])):
+            with self.subTest(body=body):
+                response.read.return_value = body
+                with self.assertRaisesRegex(RhumbError, "Invalid JSON in Rhumb route response"):
+                    self.client.route((37.7, -122.4), (37.8, -122.3))
+
+    @patch("urllib.request.urlopen")
     def test_route_rejects_incomplete_success_payloads(self, mock_urlopen):
         response = mock_urlopen.return_value.__enter__.return_value
         for body in (None, [], {}, {"distance_m": 0}, {"duration_ms": 0},
