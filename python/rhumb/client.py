@@ -56,6 +56,8 @@ class RhumbClient:
                 data = json.loads(resp.read().decode("utf-8"))
         except urllib.error.URLError as e:
             raise RhumbError(f"Route calculation request failed: {e}")
+        except (UnicodeDecodeError, json.JSONDecodeError) as e:
+            raise RhumbError("Invalid JSON in Rhumb route response") from e
 
         if not isinstance(data, dict):
             raise RhumbError("Expected a JSON object for the route")
