@@ -79,7 +79,7 @@ class TestRhumbClient(unittest.TestCase):
             "type": "FeatureCollection",
             "features": [{
                 "type": "Feature",
-                "geometry": {"type": "LineString", "coordinates": [[-122.4, 37.7], [-122.3, 37.8]]},
+                "geometry": {"type": "LineString", "coordinates": [[-122.4, 37.7, 21.0], [-122.3, 37.8]]},
                 "properties": {"distance_m": "2720.0", "duration_ms": "230800", "duration_s": "230.8"},
             }],
         }
@@ -162,7 +162,7 @@ class TestRhumbClient(unittest.TestCase):
             "features": [{
                 "type": "Feature",
                 "geometry": {"type": "LineString",
-                             "coordinates": [[-122.4, 37.7], [-122.3, 37.8]]},
+                             "coordinates": [[-122.4, 37.7, 21.0], [-122.3, 37.8]]},
                 "properties": {"distance_m": "2720.0"},
             }],
         }).encode()
@@ -236,7 +236,7 @@ class TestRhumbClient(unittest.TestCase):
             "features": [{
                 "type": "Feature",
                 "geometry": {"type": "Polygon",
-                             "coordinates": [[[-122.4, 37.7], [-122.3, 37.8], [-122.4, 37.7]]]},
+                             "coordinates": [[[-122.4, 37.7, 21.0], [-122.3, 37.8], [-122.4, 37.7, 21.0]]]},
                 "properties": {"time_ms": 45000},
             }],
         }).encode("utf-8")

@@ -11,6 +11,13 @@ class RhumbError(Exception):
     """Raised when the Rhumb routing engine returns an error or fails to connect."""
     pass
 
+def _geojson_coord(position: list) -> Coord:
+    # Coord is deliberately two-dimensional; do not mistake elevation for latitude.
+    if not isinstance(position, list) or len(position) not in (2, 3):
+        raise ValueError("expected a GeoJSON position with two or three coordinates")
+    return Coord(lat=float(position[1]), lon=float(position[0]))
+
+
 class RhumbClient:
     """High-performance client for interacting with the Rhumb geospatial engine daemon."""
 
@@ -79,8 +86,7 @@ class RhumbClient:
                 return RouteResult(
                     distance_m=float(props["distance_m"]),
                     duration_s=float(props["duration_ms"]) / 1000.0,
-                    geometry=[Coord(lat=float(lat), lon=float(lon))
-                              for lon, lat in geometry["coordinates"]],
+                    geometry=[_geojson_coord(pos) for pos in geometry["coordinates"]],
                 )
             except (KeyError, TypeError, ValueError) as exc:
                 raise RhumbError("Invalid distance, duration, or coordinates in GeoJSON route") from exc
@@ -164,8 +170,7 @@ class RhumbClient:
                     matched_points=[],
                     total_distance_m=float(feature["properties"]["distance_m"]),
                     average_confidence=None,
-                    matched_geometry=[Coord(lat=float(lat), lon=float(lon))
-                                      for lon, lat in geometry["coordinates"]],
+                    matched_geometry=[_geojson_coord(pos) for pos in geometry["coordinates"]],
                 )
             except (KeyError, TypeError, ValueError) as exc:
                 raise RhumbError("Invalid GeoJSON map-matching result") from exc
@@ -234,7 +239,7 @@ class RhumbClient:
                     raise ValueError("unexpected time bucket")
                 # The SDK exposes a single boundary, not polygon holes.
                 (outer_ring,) = geometry["coordinates"]
-                boundary = [Coord(lat=float(lat), lon=float(lon)) for lon, lat in outer_ring]
+                boundary = [_geojson_coord(pos) for pos in outer_ring]
             except (KeyError, TypeError, ValueError) as exc:
                 raise RhumbError("Invalid GeoJSON isochrone for the requested duration") from exc
         else:
