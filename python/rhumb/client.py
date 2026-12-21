@@ -83,10 +83,13 @@ class RhumbClient:
                 raise RhumbError("Expected a LineString for the GeoJSON route")
             props = feature.get("properties", {})
             try:
+                positions = geometry["coordinates"]
+                if not isinstance(positions, list):
+                    raise TypeError("expected a coordinate array")
                 return RouteResult(
                     distance_m=float(props["distance_m"]),
                     duration_s=float(props["duration_ms"]) / 1000.0,
-                    geometry=[_geojson_coord(pos) for pos in geometry["coordinates"]],
+                    geometry=[_geojson_coord(pos) for pos in positions],
                 )
             except (KeyError, TypeError, ValueError) as exc:
                 raise RhumbError("Invalid distance, duration, or coordinates in GeoJSON route") from exc
@@ -97,28 +100,35 @@ class RhumbClient:
         except (KeyError, TypeError, ValueError) as exc:
             raise RhumbError("Invalid or missing distance or duration in route") from exc
 
-        instructions = []
-        if "instructions" in data:
-            for idx, inst in enumerate(data["instructions"]):
-                instructions.append(TurnInstruction(
+        raw_steps = data.get("instructions", [])
+        raw_points = data.get("geometry", [])
+        nodes = data.get("node_path", [])
+        edges = data.get("edge_path", [])
+        try:
+            if not all(isinstance(value, list) for value in (raw_steps, raw_points, nodes, edges)):
+                raise TypeError("expected route details to be arrays")
+            if not all(isinstance(item, dict) for group in (raw_steps, raw_points) for item in group):
+                raise TypeError("expected route steps and points to be objects")
+            instructions = [
+                TurnInstruction(
                     step_number=idx + 1,
-                    instruction_text=inst.get("text", ""),
-                    distance_m=float(inst.get("distance_m", 0.0)),
-                    duration_s=float(inst.get("duration_ms", 0.0)) / 1000.0
-                ))
-
-        geom = []
-        if "geometry" in data:
-            for pt in data["geometry"]:
-                geom.append(Coord(lat=float(pt["lat"]), lon=float(pt["lon"])))
+                    instruction_text=step.get("text", ""),
+                    distance_m=float(step.get("distance_m", 0.0)),
+                    duration_s=float(step.get("duration_ms", 0.0)) / 1000.0,
+                )
+                for idx, step in enumerate(raw_steps)
+            ]
+            geom = [Coord(lat=float(pt["lat"]), lon=float(pt["lon"])) for pt in raw_points]
+        except (KeyError, TypeError, ValueError) as exc:
+            raise RhumbError("Invalid legacy route details") from exc
 
         return RouteResult(
             distance_m=distance_m,
             duration_s=duration_s,
-            node_path=data.get("node_path", []),
-            edge_path=data.get("edge_path", []),
+            node_path=nodes,
+            edge_path=edges,
             geometry=geom,
-            instructions=instructions
+            instructions=instructions,
         )
 
     def match(
