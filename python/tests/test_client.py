@@ -142,6 +142,31 @@ class TestRhumbClient(unittest.TestCase):
         self.assertEqual((route.distance_m, route.duration_s), (0, 0))
 
     @patch("urllib.request.urlopen")
+    def test_route_rejects_malformed_nested_legacy_fields(self, mock_urlopen):
+        response = mock_urlopen.return_value.__enter__.return_value
+        for extra in ({"instructions": {}}, {"instructions": [None]},
+                      {"geometry": {}}, {"geometry": [{"lat": 4}]},
+                      {"node_path": None}, {"edge_path": {}}):
+            with self.subTest(extra=extra):
+                response.read.return_value = json.dumps(
+                    {"distance_m": 12, "duration_ms": 42, **extra}).encode()
+                with self.assertRaisesRegex(RhumbError, "Invalid legacy route details"):
+                    self.client.route((37.7, -122.4), (37.8, -122.3))
+
+    @patch("urllib.request.urlopen")
+    def test_route_does_not_treat_geojson_coordinate_object_as_empty_array(self, mock_urlopen):
+        response = mock_urlopen.return_value.__enter__.return_value
+        response.read.return_value = json.dumps({
+            "type": "FeatureCollection",
+            "features": [{
+                "geometry": {"type": "LineString", "coordinates": {}},
+                "properties": {"distance_m": 12, "duration_ms": 42},
+            }],
+        }).encode()
+        with self.assertRaisesRegex(RhumbError, "Invalid distance, duration, or coordinates"):
+            self.client.route((37.7, -122.4), (37.8, -122.3))
+
+    @patch("urllib.request.urlopen")
     def test_match(self, mock_urlopen):
         payload = {
             "total_distance_m": 1104.8,
