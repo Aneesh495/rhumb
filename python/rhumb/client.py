@@ -32,7 +32,7 @@ class RhumbClient:
         try:
             with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.URLError as e:
+        except (urllib.error.URLError, TimeoutError) as e:
             raise RhumbError(f"Failed to connect to Rhumb engine at {self.base_url}: {e}") from e
         except (UnicodeDecodeError, json.JSONDecodeError) as e:
             raise RhumbError("Invalid JSON in Rhumb health response") from e
@@ -61,7 +61,7 @@ class RhumbClient:
         try:
             with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.URLError as e:
+        except (urllib.error.URLError, TimeoutError) as e:
             raise RhumbError(f"Route calculation request failed: {e}")
         except (UnicodeDecodeError, json.JSONDecodeError) as e:
             raise RhumbError("Invalid JSON in Rhumb route response") from e
@@ -149,7 +149,7 @@ class RhumbClient:
         try:
             with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.URLError as e:
+        except (urllib.error.URLError, TimeoutError) as e:
             raise RhumbError(f"Map matching request failed: {e}") from e
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise RhumbError("Invalid JSON in Rhumb map matching result") from exc
@@ -217,7 +217,7 @@ class RhumbClient:
         try:
             with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.URLError as e:
+        except (urllib.error.URLError, TimeoutError) as e:
             raise RhumbError(f"Isochrone request failed: {e}") from e
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise RhumbError("Invalid JSON in Rhumb isochrone response") from exc
@@ -264,5 +264,5 @@ class RhumbClient:
         try:
             with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
                 return resp.read()
-        except urllib.error.URLError as e:
+        except (urllib.error.URLError, TimeoutError) as e:
             raise RhumbError(f"Vector tile request failed: {e}")
