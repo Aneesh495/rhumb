@@ -32,6 +32,22 @@ class TestRhumbClient(unittest.TestCase):
         self.client = RhumbClient(base_url="http://127.0.0.1:8080")
 
     @patch("urllib.request.urlopen")
+    def test_read_timeout_is_reported_as_rhumb_error(self, open_url):
+        response = open_url.return_value.__enter__.return_value
+        response.read.side_effect = TimeoutError("read timed out")
+        requests = {
+            "health": self.client.health,
+            "route": lambda: self.client.route((37.7, -122.4), (37.8, -122.3)),
+            "match": lambda: self.client.match([(37.7, -122.4)]),
+            "isochrone": lambda: self.client.isochrone((37.7, -122.4)),
+            "tile": lambda: self.client.get_tile(0, 0, 0),
+        }
+        for operation, request in requests.items():
+            with self.subTest(operation=operation):
+                with self.assertRaisesRegex(RhumbError, "read timed out"):
+                    request()
+
+    @patch("urllib.request.urlopen")
     def test_health(self, mock_urlopen):
         mock_resp = MagicMock()
         mock_resp.read.return_value = json.dumps({"status": "healthy", "version": "0.1.0"}).encode("utf-8")
