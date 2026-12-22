@@ -221,6 +221,23 @@ class TestRhumbClient(unittest.TestCase):
         self.assertIsNone(result.average_confidence)
 
     @patch("urllib.request.urlopen")
+    def test_match_requires_arrays_even_when_empty(self, open_url):
+        response = open_url.return_value.__enter__.return_value
+        for payload in (
+            {"matched_points": {}, "total_distance_m": 0},
+            {"matched_points": [], "matched_geometry": "", "total_distance_m": 0},
+            {"type": "FeatureCollection", "features": [{
+                "geometry": {"type": "LineString", "coordinates": {}},
+                "properties": {"distance_m": 0}}]},
+        ):
+            with self.subTest(payload=payload):
+                response.read.return_value = json.dumps(payload).encode()
+                with self.assertRaises(RhumbError):
+                    self.client.match([])
+        response.read.return_value = b'{"matched_points":[],"matched_geometry":[],"total_distance_m":0}'
+        self.assertEqual(self.client.match([]).matched_points, [])
+
+    @patch("urllib.request.urlopen")
     def test_match_rejects_invalid_daemon_responses(self, mock_urlopen):
         response = mock_urlopen.return_value.__enter__.return_value
         for payload in (b"<html>unavailable</html>", b"[]", b"{}",

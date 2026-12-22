@@ -176,18 +176,25 @@ class RhumbClient:
                 geometry = feature["geometry"]
                 if geometry["type"] != "LineString":
                     raise ValueError("expected LineString")
+                positions = geometry["coordinates"]
+                if not isinstance(positions, list):
+                    raise TypeError("expected a coordinate array")
                 return MatchResult(
                     matched_points=[],
                     total_distance_m=float(feature["properties"]["distance_m"]),
                     average_confidence=None,
-                    matched_geometry=[_geojson_coord(pos) for pos in geometry["coordinates"]],
+                    matched_geometry=[_geojson_coord(pos) for pos in positions],
                 )
             except (KeyError, TypeError, ValueError) as exc:
                 raise RhumbError("Invalid GeoJSON map-matching result") from exc
 
         try:
+            raw_points = data["matched_points"]
+            raw_geometry = data.get("matched_geometry", [])
+            if not isinstance(raw_points, list) or not isinstance(raw_geometry, list):
+                raise TypeError("expected matched point and geometry arrays")
             matched_pts = []
-            for mp in data["matched_points"]:
+            for mp in raw_points:
                 matched_pts.append(MatchedPoint(
                     original_lat=float(mp["original_lat"]),
                     original_lon=float(mp["original_lon"]),
@@ -198,7 +205,7 @@ class RhumbClient:
                 ))
 
             geom = []
-            for g in data.get("matched_geometry", []):
+            for g in raw_geometry:
                 geom.append(Coord(lat=float(g["lat"]), lon=float(g["lon"])))
 
             return MatchResult(
