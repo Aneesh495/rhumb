@@ -1,4 +1,5 @@
 import json
+import math
 import urllib.request
 import urllib.parse
 import urllib.error
@@ -10,6 +11,15 @@ from .types import Coord, RouteResult, TurnInstruction, MatchResult, MatchedPoin
 class RhumbError(Exception):
     """Raised when the Rhumb routing engine returns an error or fails to connect."""
     pass
+
+def _nonnegative_metric(value: Any) -> float:
+    if isinstance(value, bool):
+        raise ValueError("expected numeric metric")
+    metric = float(value)
+    if not math.isfinite(metric) or metric < 0:
+        raise ValueError("expected finite non-negative metric")
+    return metric
+
 
 def _geojson_coord(position: list) -> Coord:
     # Coord is deliberately two-dimensional; do not mistake elevation for latitude.
@@ -87,16 +97,16 @@ class RhumbClient:
                 if not isinstance(positions, list):
                     raise TypeError("expected a coordinate array")
                 return RouteResult(
-                    distance_m=float(props["distance_m"]),
-                    duration_s=float(props["duration_ms"]) / 1000.0,
+                    distance_m=_nonnegative_metric(props["distance_m"]),
+                    duration_s=_nonnegative_metric(props["duration_ms"]) / 1000.0,
                     geometry=[_geojson_coord(pos) for pos in positions],
                 )
             except (KeyError, TypeError, ValueError) as exc:
                 raise RhumbError("Invalid distance, duration, or coordinates in GeoJSON route") from exc
 
         try:
-            distance_m = float(data["distance_m"])
-            duration_s = float(data["duration_ms"]) / 1000.0
+            distance_m = _nonnegative_metric(data["distance_m"])
+            duration_s = _nonnegative_metric(data["duration_ms"]) / 1000.0
         except (KeyError, TypeError, ValueError) as exc:
             raise RhumbError("Invalid or missing distance or duration in route") from exc
 
