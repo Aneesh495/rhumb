@@ -142,6 +142,20 @@ class TestRhumbClient(unittest.TestCase):
         self.assertEqual((route.distance_m, route.duration_s), (0, 0))
 
     @patch("urllib.request.urlopen")
+    def test_route_rejects_invalid_numeric_metrics_in_both_shapes(self, open_url):
+        response = open_url.return_value.__enter__.return_value
+        for key in ("distance_m", "duration_ms"):
+            for value in (-1, True, "NaN", "Infinity", float("inf")):
+                props = {"distance_m": 12, "duration_ms": 42, key: value}
+                for data in (props, {"type": "FeatureCollection", "features": [{
+                    "geometry": {"type": "LineString", "coordinates": [[0, 0], [1, 1]]},
+                    "properties": props}]}):
+                    with self.subTest(key=key, value=value, data=data):
+                        response.read.return_value = json.dumps(data).encode()
+                        with self.assertRaises(RhumbError):
+                            self.client.route((0, 0), (1, 1))
+
+    @patch("urllib.request.urlopen")
     def test_route_rejects_malformed_nested_legacy_fields(self, mock_urlopen):
         response = mock_urlopen.return_value.__enter__.return_value
         for extra in ({"instructions": {}}, {"instructions": [None]},
