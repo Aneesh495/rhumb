@@ -235,6 +235,37 @@ class TestRhumbClient(unittest.TestCase):
         self.assertIsNone(result.average_confidence)
 
     @patch("urllib.request.urlopen")
+    def test_match_rejects_invalid_distance_and_confidence(self, open_url):
+        response = open_url.return_value.__enter__.return_value
+        for value in (-1, True, "NaN", "Infinity"):
+            for payload in (
+                {"matched_points": [], "total_distance_m": value},
+                {"type":"FeatureCollection", "features":[{
+                    "geometry": {"type":"LineString", "coordinates":[]},
+                    "properties": {"distance_m":value}}]},
+            ):
+                with self.subTest(payload=payload):
+                    response.read.return_value = json.dumps(payload).encode()
+                    with self.assertRaises(RhumbError):
+                        self.client.match([])
+        point = {"original_lat":0, "original_lon":0, "matched_lat":0,
+                 "matched_lon":0, "edge_id":1}
+        for value in (-1, 1.01, True, "NaN", "Infinity"):
+            for payload in (
+                {"matched_points": [], "total_distance_m":0, "average_confidence":value},
+                {"matched_points":[dict(point, confidence=value)], "total_distance_m":0},
+            ):
+                with self.subTest(payload=payload):
+                    response.read.return_value = json.dumps(payload).encode()
+                    with self.assertRaises(RhumbError):
+                        self.client.match([])
+        response.read.return_value = json.dumps({"matched_points":[dict(point, confidence=0)],
+            "total_distance_m":0, "average_confidence":0}).encode()
+        matched = self.client.match([])
+        self.assertEqual(matched.average_confidence, 0)
+        self.assertEqual(matched.matched_points[0].confidence, 0)
+
+    @patch("urllib.request.urlopen")
     def test_match_requires_arrays_even_when_empty(self, open_url):
         response = open_url.return_value.__enter__.return_value
         for payload in (

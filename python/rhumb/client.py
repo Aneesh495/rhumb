@@ -21,6 +21,13 @@ def _nonnegative_metric(value: Any) -> float:
     return metric
 
 
+def _confidence(value: Any) -> float:
+    confidence = _nonnegative_metric(value)
+    if confidence > 1:
+        raise ValueError("expected confidence in [0, 1]")
+    return confidence
+
+
 def _geojson_coord(position: list) -> Coord:
     # Coord is deliberately two-dimensional; do not mistake elevation for latitude.
     if not isinstance(position, list) or len(position) not in (2, 3):
@@ -191,7 +198,7 @@ class RhumbClient:
                     raise TypeError("expected a coordinate array")
                 return MatchResult(
                     matched_points=[],
-                    total_distance_m=float(feature["properties"]["distance_m"]),
+                    total_distance_m=_nonnegative_metric(feature["properties"]["distance_m"]),
                     average_confidence=None,
                     matched_geometry=[_geojson_coord(pos) for pos in positions],
                 )
@@ -211,7 +218,7 @@ class RhumbClient:
                     matched_lat=float(mp["matched_lat"]),
                     matched_lon=float(mp["matched_lon"]),
                     edge_id=int(mp["edge_id"]),
-                    confidence=float(mp.get("confidence", 1.0))
+                    confidence=_confidence(mp.get("confidence", 1.0))
                 ))
 
             geom = []
@@ -220,8 +227,8 @@ class RhumbClient:
 
             return MatchResult(
                 matched_points=matched_pts,
-                total_distance_m=float(data["total_distance_m"]),
-                average_confidence=float(data.get("average_confidence", 1.0)),
+                total_distance_m=_nonnegative_metric(data["total_distance_m"]),
+                average_confidence=_confidence(data.get("average_confidence", 1.0)),
                 matched_geometry=geom
             )
         except (KeyError, TypeError, ValueError) as exc:
