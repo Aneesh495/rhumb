@@ -15,7 +15,10 @@ class RhumbError(Exception):
 def _nonnegative_metric(value: Any) -> float:
     if isinstance(value, bool):
         raise ValueError("expected numeric metric")
-    metric = float(value)
+    try:
+        metric = float(value)
+    except OverflowError as exc:
+        raise ValueError("metric is not finite") from exc
     if not math.isfinite(metric) or metric < 0:
         raise ValueError("expected finite non-negative metric")
     return metric
@@ -28,11 +31,24 @@ def _confidence(value: Any) -> float:
     return confidence
 
 
+def _coordinate(lat: Any, lon: Any) -> Coord:
+    if isinstance(lat, bool) or isinstance(lon, bool):
+        raise ValueError("expected numeric geographic coordinates")
+    try:
+        lat, lon = float(lat), float(lon)
+    except OverflowError as exc:
+        raise ValueError("coordinate is not finite") from exc
+    if not (math.isfinite(lat) and math.isfinite(lon)
+            and -90 <= lat <= 90 and -180 <= lon <= 180):
+        raise ValueError("expected finite geographic coordinates in range")
+    return Coord(lat=lat, lon=lon)
+
+
 def _geojson_coord(position: list) -> Coord:
     # Coord is deliberately two-dimensional; do not mistake elevation for latitude.
     if not isinstance(position, list) or len(position) not in (2, 3):
         raise ValueError("expected a GeoJSON position with two or three coordinates")
-    return Coord(lat=float(position[1]), lon=float(position[0]))
+    return _coordinate(position[1],position[0])
 
 
 class RhumbClient:
@@ -130,12 +146,12 @@ class RhumbClient:
                 TurnInstruction(
                     step_number=idx + 1,
                     instruction_text=step.get("text", ""),
-                    distance_m=float(step.get("distance_m", 0.0)),
-                    duration_s=float(step.get("duration_ms", 0.0)) / 1000.0,
+                    distance_m=_nonnegative_metric(step.get("distance_m", 0.0)),
+                    duration_s=_nonnegative_metric(step.get("duration_ms", 0.0)) / 1000.0,
                 )
                 for idx, step in enumerate(raw_steps)
             ]
-            geom = [Coord(lat=float(pt["lat"]), lon=float(pt["lon"])) for pt in raw_points]
+            geom = [_coordinate(pt["lat"],pt["lon"]) for pt in raw_points]
         except (KeyError, TypeError, ValueError) as exc:
             raise RhumbError("Invalid legacy route details") from exc
 
@@ -212,18 +228,20 @@ class RhumbClient:
                 raise TypeError("expected matched point and geometry arrays")
             matched_pts = []
             for mp in raw_points:
+                original = _coordinate(mp["original_lat"], mp["original_lon"])
+                matched = _coordinate(mp["matched_lat"], mp["matched_lon"])
                 matched_pts.append(MatchedPoint(
-                    original_lat=float(mp["original_lat"]),
-                    original_lon=float(mp["original_lon"]),
-                    matched_lat=float(mp["matched_lat"]),
-                    matched_lon=float(mp["matched_lon"]),
+                    original_lat=original.lat,
+                    original_lon=original.lon,
+                    matched_lat=matched.lat,
+                    matched_lon=matched.lon,
                     edge_id=int(mp["edge_id"]),
                     confidence=_confidence(mp.get("confidence", 1.0))
                 ))
 
             geom = []
             for g in raw_geometry:
-                geom.append(Coord(lat=float(g["lat"]), lon=float(g["lon"])))
+                geom.append(_coordinate(g["lat"],g["lon"]))
 
             return MatchResult(
                 matched_points=matched_pts,
@@ -281,7 +299,7 @@ class RhumbClient:
                 points = data["boundary"]
                 if not isinstance(points, list):
                     raise TypeError("expected a boundary list")
-                boundary = [Coord(lat=float(pt["lat"]), lon=float(pt["lon"])) for pt in points]
+                boundary = [_coordinate(pt["lat"],pt["lon"]) for pt in points]
             except (KeyError, TypeError, ValueError) as exc:
                 raise RhumbError("Invalid legacy isochrone boundary") from exc
 
