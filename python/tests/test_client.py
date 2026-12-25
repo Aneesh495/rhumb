@@ -352,3 +352,37 @@ class TestRhumbClient(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class CoordinateResponseContractTests(unittest.TestCase):
+    @patch("urllib.request.urlopen")
+    def test_geographic_coords_in_both_route_formats(self,request):
+        response=request.return_value.__enter__.return_value
+        client=RhumbClient()
+        for lat,lon in ((91,0),(0,181),(True,1),(float("nan"),0)):
+            for data in (
+                {"distance_m":0,"duration_ms":0,"geometry":[{"lat":lat,"lon":lon}]},
+                {"type":"FeatureCollection","features":[{"geometry":{"type":"LineString","coordinates":[[lon,lat]]},
+                    "properties":{"distance_m":0,"duration_ms":0}}]}):
+                response.read.return_value=json.dumps(data).encode()
+                with self.subTest(lat=lat,lon=lon),self.assertRaises(RhumbError):
+                    client.route((0,0),(0,0))
+        response.read.return_value=b'{"distance_m":0,"duration_ms":0,"geometry":[{"lat":90,"lon":-180}]}'
+        self.assertEqual(client.route((0,0),(0,0)).geometry[0].to_tuple(),(90,-180))
+
+    @patch("urllib.request.urlopen")
+    def test_negative_or_nonfinite_step_metrics_rejected(self,request):
+        response=request.return_value.__enter__.return_value
+        for value in (-1,float("inf"),True):
+            response.read.return_value=json.dumps({"distance_m":1,"duration_ms":1,"instructions":[{"distance_m":value,"duration_ms":0}]}).encode()
+            with self.assertRaises(RhumbError):
+                RhumbClient().route((0,0),(0,0))
+
+    @patch("urllib.request.urlopen")
+    def test_legacy_match_and_isochrone_coordinates(self,request):
+        response=request.return_value.__enter__.return_value
+        response.read.return_value=b'{"matched_points":[{"original_lat":0,"original_lon":0,"matched_lat":91,"matched_lon":0,"edge_id":1}],"total_distance_m":1}'
+        with self.assertRaises(RhumbError):
+            RhumbClient().match([(0,0)])
+        response.read.return_value=b'{"boundary":[{"lat":0,"lon":181}]}'
+        with self.assertRaises(RhumbError):
+            RhumbClient().isochrone((0,0))
