@@ -14,6 +14,8 @@ pub mut:
 	mid_node       u32 // Intermediate bypassed vertex, or infinity_weight if original edge
 	orig_edge_id   u32 // Original edge index if not a composite shortcut
 	is_shortcut    bool
+	left_id        u32 // Older child ID for a composite shortcut
+	right_id       u32 // Older child ID for a composite shortcut
 }
 
 // ContractedGraph stores the hierarchical node ordering and upward DAGs for bidirectional query.
@@ -25,6 +27,7 @@ pub mut:
 	upward_fwd_first_out []u32
 	upward_bwd_edges    []CHShortcut
 	upward_bwd_first_out []u32
+	shortcut_table       []CHShortcut // Stable creation order, including contracted children
 }
 
 // ch_preprocess transforms a base network graph into a hierarchically contracted graph under a vehicle profile.
@@ -49,6 +52,7 @@ pub fn ch_preprocess(g &graph.Graph, profile graph.VehicleProfile) ContractedGra
 	mut adj_in := [][]CHShortcut{len: num_nodes}
 
 	mut shortcut_counter := u32(0)
+	mut shortcut_table := []CHShortcut{}
 
 	// Populate initial edges from base graph
 	for e_id in 0 .. g.edges.len {
@@ -69,6 +73,7 @@ pub fn ch_preprocess(g &graph.Graph, profile graph.VehicleProfile) ContractedGra
 			is_shortcut: false
 		}
 		shortcut_counter++
+		shortcut_table << sc
 
 		adj_out[edge.source] << sc
 		adj_in[edge.target] << sc
@@ -96,7 +101,7 @@ pub fn ch_preprocess(g &graph.Graph, profile graph.VehicleProfile) ContractedGra
 		}
 
 		// Contract node v: find shortcuts between all incoming neighbors u and outgoing neighbors w
-		contract_node(v, mut adj_out, mut adj_in, contracted, mut shortcut_counter)
+		contract_node(v, mut adj_out, mut adj_in, contracted, mut shortcut_counter, mut shortcut_table)
 
 		contracted[v] = true
 		node_levels[v] = current_level
@@ -170,6 +175,7 @@ pub fn ch_preprocess(g &graph.Graph, profile graph.VehicleProfile) ContractedGra
 		upward_fwd_first_out: fwd_first_out
 		upward_bwd_edges: upward_bwd_edges
 		upward_bwd_first_out: bwd_first_out
+		shortcut_table: shortcut_table
 	}
 }
 
@@ -223,7 +229,7 @@ fn simulate_shortcuts(v u32, adj_out [][]CHShortcut, adj_in [][]CHShortcut, cont
 }
 
 // contract_node injects required shortcuts when contracting node v.
-fn contract_node(v u32, mut adj_out [][]CHShortcut, mut adj_in [][]CHShortcut, contracted []bool, mut counter &u32) {
+fn contract_node(v u32, mut adj_out [][]CHShortcut, mut adj_in [][]CHShortcut, contracted []bool, mut counter &u32, mut shortcut_table []CHShortcut) {
 	for in_sc in adj_in[v] {
 		u := in_sc.source
 		if contracted[u] || u == v {
@@ -255,8 +261,11 @@ fn contract_node(v u32, mut adj_out [][]CHShortcut, mut adj_in [][]CHShortcut, c
 					mid_node: v
 					orig_edge_id: graph.infinity_weight
 					is_shortcut: true
+					left_id: in_sc.shortcut_id
+					right_id: out_sc.shortcut_id
 				}
 
+				shortcut_table << sc
 				adj_out[u] << sc
 				adj_in[w] << sc
 			}

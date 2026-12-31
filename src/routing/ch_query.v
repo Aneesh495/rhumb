@@ -123,7 +123,7 @@ pub fn ch_query(ch &ContractedGraph, source u32, target u32, g &graph.Graph) ?Ro
 	mut curr_f := meeting_node
 	for curr_f != source {
 		if !parent_f_has[curr_f] {
-			break
+			return none
 		}
 		sc := parent_f_sc[curr_f]
 		fwd_shortcuts << sc
@@ -136,7 +136,7 @@ pub fn ch_query(ch &ContractedGraph, source u32, target u32, g &graph.Graph) ?Ro
 	mut curr_b := meeting_node
 	for curr_b != target {
 		if !parent_b_has[curr_b] {
-			break
+			return none
 		}
 		sc := parent_b_sc[curr_b]
 		bwd_shortcuts << sc
@@ -150,7 +150,9 @@ pub fn ch_query(ch &ContractedGraph, source u32, target u32, g &graph.Graph) ?Ro
 	// Recursively unpack shortcuts into primitive edges
 	mut unpacked_edges := []u32{}
 	for sc in all_shortcuts {
-		unpack_shortcut(sc, mut unpacked_edges)
+		if !unpack_shortcut(ch, sc, mut unpacked_edges) {
+			return none
+		}
 	}
 
 	// Build full node path, distance, and geometry
@@ -161,12 +163,21 @@ pub fn ch_query(ch &ContractedGraph, source u32, target u32, g &graph.Graph) ?Ro
 	mut full_geom := []core.Coord{}
 
 	for e_id in unpacked_edges {
+		if int(e_id) >= g.edges.len {
+			return none
+		}
 		edge := g.edges[e_id]
+		if edge.source != node_path.last() {
+			return none
+		}
 		node_path << edge.target
 		total_dist_m += edge.length_m
 		append_route_geometry(mut full_geom, edge.geometry)
 	}
 
+	if node_path.last() != target {
+		return none
+	}
 	return RouteResult{
 		found: true
 		distance_m: total_dist_m
@@ -177,16 +188,32 @@ pub fn ch_query(ch &ContractedGraph, source u32, target u32, g &graph.Graph) ?Ro
 	}
 }
 
-// unpack_shortcut recursively resolves a shortcut into sequence of base graph edge IDs.
-fn unpack_shortcut(sc CHShortcut, mut result []u32) {
-	if !sc.is_shortcut {
-		if sc.orig_edge_id != graph.infinity_weight {
-			result << sc.orig_edge_id
+// Expand the immutable shortcut DAG in original traversal order. A child
+// must have been created before its parent, making malformed cycles invalid.
+fn unpack_shortcut(ch &ContractedGraph, sc CHShortcut, mut result []u32) bool {
+	mut pending := [sc]
+	for pending.len > 0 {
+		item := pending.pop()
+		if !item.is_shortcut {
+			if item.orig_edge_id == graph.infinity_weight {
+				return false
+			}
+			result << item.orig_edge_id
+			continue
 		}
-		return
+		if item.left_id >= item.shortcut_id || item.right_id >= item.shortcut_id
+			|| int(item.left_id) >= ch.shortcut_table.len || int(item.right_id) >= ch.shortcut_table.len {
+			return false
+		}
+		left := ch.shortcut_table[item.left_id]
+		right := ch.shortcut_table[item.right_id]
+		if left.source != item.source || left.target != item.mid_node
+			|| right.source != item.mid_node || right.target != item.target
+			|| graph.add_routing_cost(left.weight_ms, right.weight_ms) != item.weight_ms {
+			return false
+		}
+		pending << right
+		pending << left
 	}
-	// For composite shortcuts, recursive unpacking will resolve through base graph edges
-	if sc.orig_edge_id != graph.infinity_weight {
-		result << sc.orig_edge_id
-	}
+	return true
 }

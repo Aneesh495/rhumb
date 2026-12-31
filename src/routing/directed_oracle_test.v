@@ -101,6 +101,7 @@ fn test_directed_graph_oracle_for_standard_routers() {
 			}
 		}
 	}
+	println('directed oracle: 3600 standard route comparisons')
 }
 
 fn test_directed_graph_oracle_for_contraction_hierarchies() {
@@ -119,4 +120,5 @@ fn test_directed_graph_oracle_for_contraction_hierarchies() {
 			}
 		}
 	}
+	println('directed oracle: 720 contraction hierarchy comparisons')
 }
