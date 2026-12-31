@@ -300,6 +300,7 @@ For in-depth mathematical formulations and systems engineering details, refer to
 
 - [System Architecture Specification](docs/ARCHITECTURE.md)
 - [Contraction Hierarchies Algorithm](docs/CONTRACTION_HIERARCHIES.md)
+- [Binary graph integrity and CSR invariants](docs/BINARY_GRAPH_INTEGRITY.md)
 - [HMM Map-Matching Mathematical Formulation](docs/MAP_MATCHING_HMM.md)
 - [Spatial Indexing with Hilbert R*-Trees](docs/SPATIAL_INDEXING.md)
 
