@@ -30,12 +30,26 @@ pub mut:
 
 // route_to_geojson exports a route polyline with navigation metrics to GeoJSON string.
 pub fn route_to_geojson(geometry []core.Coord, distance_m f64, duration_ms u32) string {
+	// A LineString requires at least two positions. Empty internal paths
+	// produce an empty feature collection; a stationary route emits its
+	// one endpoint twice without modifying the native route or its cost.
+	if geometry.len == 0 {
+		return json2.encode(GeoJSONFeatureCollection{
+			doc_type: 'FeatureCollection'
+			features: []GeoJSONFeature{}
+		}, escape_unicode: true, time_as_unix: true)
+	}
 	mut coords := [][]f64{cap: geometry.len}
 	for pt in geometry {
 		coords << [pt.lon, pt.lat]
 	}
 
+	if geometry.len == 1 {
+		coords << [geometry[0].lon, geometry[0].lat]
+	}
+
 	mut props := map[string]string{}
+	props['geometry_points'] = geometry.len.str()
 	props['distance_m'] = '${distance_m:.1f}'
 	props['duration_s'] = '${f64(duration_ms) / 1000.0:.1f}'
 	props['duration_ms'] = '${duration_ms}'

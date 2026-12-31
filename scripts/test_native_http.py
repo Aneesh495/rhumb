@@ -55,6 +55,15 @@ try:
     status, mime, raw = fetch("/api/v1/route?from=37.7850,-122.4150&to=37.7850,-122.4070&algo=astar")
     assert status == 200 and mime == "application/json"
     assert len(json.loads(raw)["features"][0]["geometry"]["coordinates"]) >= 2
+    for algo in ("dijkstra", "astar", "bi_dijkstra", "bi_astar"):
+        status, mime, raw = fetch(f"/api/v1/route?from=37.7850,-122.4150&to=37.7850,-122.4150&algo={algo}")
+        assert status == 200 and mime == "application/json"
+        same = json.loads(raw)["features"][0]
+        assert same["geometry"]["type"] == "LineString"
+        coords = same["geometry"]["coordinates"]
+        assert coords == [[-122.415, 37.785], [-122.415, 37.785]], (algo, coords)
+        assert same["properties"]["duration_ms"] == "0"
+        assert same["properties"]["geometry_points"] == "1"
     data = b'<gpx><trk><trkseg>\n<trkpt lat="37.7850" lon="-122.4140"></trkpt>\n<trkpt lat="37.7850" lon="-122.4130"></trkpt>\n</trkseg></trk></gpx>'
     status, mime, raw = fetch("/api/v1/match", "POST", data)
     assert status == 200 and len(json.loads(raw)["features"][0]["geometry"]["coordinates"]) == 2
@@ -83,7 +92,7 @@ try:
     assert fetch("/unrecognized")[0] == 404
     status, mime, raw = fetch("/")
     assert status == 200 and mime == "text/html" and b"Rhumb" in raw
-    print("Native loopback listener: health, 80 exact directed network edges, route, GPX, MVT, relocated UI, isochrone, encoded coordinates, and eleven error/method controls.")
+    print("Native loopback listener: health, 80 exact directed network edges, route, GPX, MVT, relocated UI, isochrone, encoded coordinates, four same-origin zero-cost routes, and eleven error/method controls.")
 finally:
     if p.poll() is None:
         p.terminate()

@@ -79,7 +79,7 @@ The native verification workflow builds V with a pinned upstream compiler, runs 
 ### 2. Contraction Hierarchies (CH)
 - Preprocessing stage contracts vertices in order of increasing topological importance using an Edge Difference heuristic.
 - Local Dijkstra witness path searches identify and inject shortcut edges, eliminating redundant nodes.
-- Bidirectional upward query with recursive shortcut expansion into original directed edges.
+- Bidirectional upward query with iterative expansion of immutable shortcut child IDs into original directed edges; see the [actual contraction hierarchy contract](docs/CONTRACTION_HIERARCHIES.md).
 
 ### 3. Hidden Markov Model (HMM) Map-Matching
 - Implements the Newson-Krumm 2009 formulation for snapping noisy GPS traces onto road centerlines.
@@ -182,7 +182,7 @@ TURN-BY-TURN INSTRUCTIONS:
 
 ### 4. Local HTTP server and offline workbench
 
-Run `make build` followed by `bin/rhumb serve --port 8080` from the repository root. The V standard HTTP server binds to `127.0.0.1` only and dispatches health, routing, GPX matching, directed network geometry, isochrone and vector tile endpoints through the native engine. The default data is a synthetic San Francisco grid; the preview uses a local server, not a standalone static deployment. Open `http://127.0.0.1:8080` in a browser: it renders the actual directed graph with no external map assets, offers all four native routing algorithms and accepts a GPX trace. A local equirectangular projection is for this small synthetic grid, not a full cartographic basemap. The graph preview limits exports to 5,000 edges and 100,000 geometry points. The listener has bounded request bodies and timeouts and is intended for workstation use, not public production traffic.
+Run `make build` followed by `bin/rhumb serve --port 8080` from the repository root. The V standard HTTP server binds to `127.0.0.1` only and dispatches health, routing, GPX matching, directed network geometry, isochrone and vector tile endpoints through the native engine. The default data is a synthetic San Francisco grid; the preview uses a local server, not a standalone static deployment. Open `http://127.0.0.1:8080` in a browser: it renders the actual directed graph with no external map assets, offers all four native routing algorithms and accepts a GPX trace. A local equirectangular projection is for this small synthetic grid, not a full cartographic basemap. The graph preview limits exports to 5,000 edges and 100,000 geometry points. Same-origin routes return zero duration/distance and two identical exported positions (valid LineString), with an explicit original geometry count of one. The listener has bounded request bodies and timeouts and is intended for workstation use, not public production traffic.
 
 ---
 
@@ -193,7 +193,8 @@ The dispatcher implements these request routes:
 | Endpoint | Method | Description |
 | :------- | :----- | :---------- |
 | `/api/v1/health` | GET | System health, version, and active vehicle profile |
-| `/api/v1/route?from=lat,lon&to=lat,lon&algo=astar` | GET | Shortest path route and turn instructions |
+| `/api/v1/network` | GET | Bounded directed graph geometry |
+| `/api/v1/route?from=lat,lon&to=lat,lon&algo=astar` | GET | Shortest path geometry, distance, duration and original geometry count |
 | `/api/v1/match` | POST | HMM Viterbi trajectory map-matching |
 | `/api/v1/isochrone?center=lat,lon&time=300` | GET | Reachable travel-time boundary polygon |
 | `/api/v1/tiles/{z}/{x}/{y}.mvt` | GET | Dynamic Mapbox Vector Tile protobuf |
