@@ -26,10 +26,13 @@ pub fn new_map_matcher() MapMatcher {
 
 // Zero or non-finite timestamps are unspecified telemetry. Only an observed
 // positive forward interval beyond the configured bound starts a new segment.
-fn (m &MapMatcher) temporal_gap(previous f64, current f64) bool {
-	return previous > 0.0 && previous <= math.max_f64 && current > 0.0
-		&& current <= math.max_f64 && m.max_gap_sec >= 0.0
-		&& m.max_gap_sec <= math.max_f64 && current - previous > m.max_gap_sec
+fn (m &MapMatcher) temporal_gap(previous GPSPoint, current GPSPoint) bool {
+	return (previous.has_timestamp || previous.timestamp_sec > 0.0)
+		&& (current.has_timestamp || current.timestamp_sec > 0.0)
+		&& math.abs(previous.timestamp_sec) <= math.max_f64
+		&& math.abs(current.timestamp_sec) <= math.max_f64
+		&& m.max_gap_sec >= 0.0 && m.max_gap_sec <= math.max_f64
+		&& current.timestamp_sec - previous.timestamp_sec > m.max_gap_sec
 }
 
 // match_trajectory aligns an ordered sequence of raw GPS fixes to the underlying road network graph.
@@ -71,6 +74,7 @@ fn (m &MapMatcher) match_trajectory_with_cache(g &graph.Graph, trajectory []GPSP
 			matched_edges: [best.edge_id]
 			matched_geometry: [best.projected_coord]
 			segment_starts: [0]
+			segments: [MatchSegment{start_index: 0, end_index: 1}]
 			total_distance_m: 0.0
 			average_confidence: conf
 		}
@@ -106,6 +110,7 @@ fn (m &MapMatcher) match_trajectory_with_cache(g &graph.Graph, trajectory []GPSP
 	mut trellis := [][]f64{len: num_steps}
 	mut backtrack := [][]int{len: num_steps}
 	mut reset := []bool{len: num_steps}
+	mut transition_lengths := [][]f64{len: num_steps}
 
 	// Initialize step 0
 	reset[0] = candidates_by_step[0].len > 0
@@ -122,13 +127,15 @@ fn (m &MapMatcher) match_trajectory_with_cache(g &graph.Graph, trajectory []GPSP
 
 		trellis[t] = []f64{len: curr_candidates.len, init: -math.max_f64}
 		backtrack[t] = []int{len: curr_candidates.len, init: -1}
+		transition_lengths[t] = []f64{len: curr_candidates.len}
 
 		if curr_candidates.len == 0 {
 			continue
 		}
 
 		if prev_candidates.len == 0
-			|| m.temporal_gap(trajectory[t - 1].timestamp_sec, trajectory[t].timestamp_sec) {
+			|| trajectory[t].segment_start
+			|| m.temporal_gap(trajectory[t - 1], trajectory[t]) {
 			// Restart from current emissions; no transition crosses this gap.
 			reset[t] = true
 			for j in 0 .. curr_candidates.len {
@@ -144,6 +151,7 @@ fn (m &MapMatcher) match_trajectory_with_cache(g &graph.Graph, trajectory []GPSP
 			curr_cand := curr_candidates[j]
 			mut max_prob := -math.max_f64
 			mut best_prev := -1
+			mut best_length := 0.0
 
 			for i in 0 .. prev_candidates.len {
 				if trellis[t - 1][i] <= -math.max_f64 {
@@ -162,12 +170,14 @@ fn (m &MapMatcher) match_trajectory_with_cache(g &graph.Graph, trajectory []GPSP
 					&& prev_cand.edge_id < prev_candidates[best_prev].edge_id) {
 					max_prob = total_p
 					best_prev = i
+					best_length = network_dist
 				}
 			}
 
 			if best_prev != -1 {
 				trellis[t][j] = max_prob
 				backtrack[t][j] = best_prev
+				transition_lengths[t][j] = best_length
 				any_reachable = true
 			}
 		}
@@ -204,6 +214,7 @@ fn (m &MapMatcher) match_trajectory_with_cache(g &graph.Graph, trajectory []GPSP
 
 	mut matched_candidates := []MatchCandidate{len: num_steps}
 	mut selected := []bool{len: num_steps}
+	mut selected_lengths := []f64{len: num_steps}
 	mut curr_idx := best_final_idx
 
 	if best_final_step >= 0 {
@@ -226,6 +237,9 @@ fn (m &MapMatcher) match_trajectory_with_cache(g &graph.Graph, trajectory []GPSP
 			}
 			matched_candidates[t] = candidates_by_step[t][curr_idx]
 			selected[t] = true
+			if t > 0 {
+				selected_lengths[t] = transition_lengths[t][curr_idx]
+			}
 			curr_idx = backtrack[t][curr_idx]
 		}
 
@@ -244,6 +258,8 @@ fn (m &MapMatcher) match_trajectory_with_cache(g &graph.Graph, trajectory []GPSP
 	mut total_dist_m := 0.0
 	mut total_conf := 0.0
 	mut segment_starts := []int{}
+	mut segments := []MatchSegment{}
+	mut network_distance_m := 0.0
 	mut previous_valid := false
 
 	for t in 0 .. num_steps {
@@ -273,8 +289,16 @@ fn (m &MapMatcher) match_trajectory_with_cache(g &graph.Graph, trajectory []GPSP
 			confidence: conf
 		}
 
-		if is_valid_cand && (!previous_valid || reset[t]) {
-			segment_starts << t
+		if is_valid_cand {
+			if !previous_valid || reset[t] {
+				segment_starts << t
+				segments << MatchSegment{start_index: t, end_index: t + 1}
+			} else {
+				last := segments.len - 1
+				segments[last].end_index = t + 1
+				segments[last].network_distance_m += selected_lengths[t]
+				network_distance_m += selected_lengths[t]
+			}
 		}
 		previous_valid = is_valid_cand
 		if is_valid_cand && (matched_edges.len == 0 || matched_edges[matched_edges.len - 1] != cand.edge_id) {
@@ -301,6 +325,8 @@ fn (m &MapMatcher) match_trajectory_with_cache(g &graph.Graph, trajectory []GPSP
 		matched_edges: matched_edges
 		matched_geometry: full_geom
 		segment_starts: segment_starts
+		segments: segments
+		network_distance_m: network_distance_m
 		total_distance_m: total_dist_m
 		average_confidence: avg_conf
 	}
