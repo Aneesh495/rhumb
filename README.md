@@ -35,7 +35,7 @@ The native verification workflow builds V with a pinned upstream compiler, runs 
                      v                             v                             v
            +-------------------+         +-------------------+         +-------------------+
            | Embedded HTTP API |         |    Rhumb CLI      |         |   C Foreign ABI   |
-           |   (Pico / REST)   |         | (Terminal Driver) |         |   (librhumb.so)   |
+           |   (local REST)   |         | (Terminal Driver) |         |   (librhumb.so)   |
            +-------------------+         +-------------------+         +-------------------+
                      |                             |                             |
                      +-----------------------------+-----------------------------+
@@ -182,7 +182,7 @@ TURN-BY-TURN INSTRUCTIONS:
 
 ### 4. HTTP dispatcher and web preview
 
-The native server module currently provides an in-process request dispatcher and response encoder. The web preview expects a running HTTP listener; the `serve` CLI is not yet a verified listening daemon. Do not deploy the static HTML alone as a functional routing service.
+Run `make build` followed by `bin/rhumb serve --port 8080` from the repository root. The V standard HTTP server binds to `127.0.0.1` only and dispatches health, routing, GPX matching, isochrone and vector tile endpoints through the native engine. The default data is a synthetic San Francisco grid; the preview uses a local server, not a standalone static deployment. The listener has bounded request bodies and timeouts and is intended for workstation use, not public production traffic.
 
 ---
 
