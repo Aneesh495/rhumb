@@ -300,8 +300,7 @@ fn (s &HTTPServer) handle_match(req HTTPRequest) HTTPResponse {
 		return not_found('unable to match trajectory to road network')
 	}
 
-	geojson_str := formats.route_to_geojson(match_res.matched_geometry, match_res.total_distance_m,
-		u32(match_res.total_distance_m / 10.0 * 1000.0))
+	geojson_str := formats.match_to_geojson(match_res)
 
 	return HTTPResponse{
 		status_code: 200

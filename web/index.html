@@ -23,11 +23,11 @@
 &lt;trkpt lat="37.7850" lon="-122.4140"&gt;&lt;/trkpt&gt;
 &lt;trkpt lat="37.7850" lon="-122.4130"&gt;&lt;/trkpt&gt;
 &lt;trkpt lat="37.7850" lon="-122.4120"&gt;&lt;/trkpt&gt;
-&lt;/trkseg&gt;&lt;/trk&gt;&lt;/gpx&gt;</textarea><button id="match-btn" class="secondary">Match trace</button><p class="hint">Each request runs the native V engine locally. No external map service or location lookup. GPX duration is an illustrative distance-based estimate.</p></div>
+&lt;/trkseg&gt;&lt;/trk&gt;&lt;/gpx&gt;</textarea><button id="match-btn" class="secondary">Match trace</button><p class="hint">Each request runs the native V engine locally. No external map service or location lookup. GPX results preserve trace gaps and show selected network distance; elapsed duration is not inferred.</p></div>
 </section>
 <section class="visual" aria-label="Route result">
 <div class="card"><h2>Native graph · synthetic San Francisco grid</h2><div class="map-shell"><svg id="map" viewBox="0 0 800 480" role="img" aria-label="Projected native road graph and selected route"><g id="grid"></g><g id="roads"></g><g id="nodes"></g><g id="result"></g></svg><div class="legend"><span>Graph edge</span><span>Native route or matched trace</span></div></div></div>
-<div class="card"><h2>Engine output</h2><div class="metrics"><div class="metric"><small>Distance</small><strong id="distance">—</strong></div><div class="metric"><small>Duration estimate</small><strong id="duration">—</strong></div><div class="metric"><small>Geometry points</small><strong id="points">—</strong></div></div><p id="status" role="status" aria-live="polite">Connecting…</p></div>
+<div class="card"><h2>Engine output</h2><div class="metrics"><div class="metric"><small id="distance-label">Distance</small><strong id="distance">—</strong></div><div class="metric"><small id="duration-label">Duration estimate</small><strong id="duration">—</strong></div><div class="metric"><small id="points-label">Geometry points</small><strong id="points">—</strong></div></div><p id="status" role="status" aria-live="polite">Connecting…</p></div>
 </section>
 </main>
 <script>
@@ -52,8 +52,32 @@ function drawNetwork(data){
  const nodes=new Map();for(const pts of lines)for(const p of [pts[0],pts.at(-1)])nodes.set(p.join(","),p);
  $("nodes").replaceChildren(...[...nodes.values()].map(p=>{const [x,y]=project(p);return el("circle",{cx:x,cy:y,r:4,class:"map-node"})}));
 }
-function render(data,mode){const f=data.features?.[0],pts=geoPoints(f),metrics=f.properties||{};const distance=Number(metrics.distance_m),duration=Number(metrics.duration_s),count=metrics.geometry_points===undefined?pts.length:Number(metrics.geometry_points);if(!Number.isFinite(distance)||!Number.isFinite(duration)||!Number.isInteger(count)||count<1||count>pts.length)throw Error("Missing native metrics");const [a,b]=[pts[0],pts.at(-1)].map(project);$("result").replaceChildren(el("path",{d:path(pts),class:"path"}),el("circle",{cx:a[0],cy:a[1],r:7,class:"endpoint"}),el("circle",{cx:b[0],cy:b[1],r:7,class:"endpoint"}));$("distance").textContent=(distance/1000).toFixed(2)+" km";$("duration").textContent=duration.toFixed(1)+" s";$("points").textContent=count;status(mode+" · Native result");}
-function clear(){for(const key of ["distance","duration","points"])$(key).textContent="—";$("result").replaceChildren();}
+function markers(pts, count){const [a,b]=[pts[0],pts.at(-1)].map(project);const nodes=[el("path",{d:path(pts),class:"path"}),el("circle",{cx:a[0],cy:a[1],r:7,class:"endpoint"})];if(count>1)nodes.push(el("circle",{cx:b[0],cy:b[1],r:7,class:"endpoint"}));return nodes;}
+function metricLabels(distance,duration,points){$("distance-label").textContent=distance;$("duration-label").textContent=duration;$("points-label").textContent=points;}
+function render(data,mode){
+ if(mode==="GPX match"){
+  const summary=data.summary, features=data.features;
+  if(!summary||!Array.isArray(features)||!Number.isInteger(summary.input_samples)||!Number.isInteger(summary.matched_samples)||summary.input_samples<1||summary.matched_samples<0||summary.matched_samples>summary.input_samples||summary.segment_count!==features.length||!Array.isArray(summary.unmatched_indices)||summary.unmatched_indices.length!==summary.input_samples-summary.matched_samples||!Number.isFinite(summary.network_distance_m)||summary.network_distance_m<0)throw Error("Missing native match summary");
+  const result=[];let lastEnd=0,covered=new Set();
+  for(let i=0;i<features.length;i++){
+   const f=features[i],pts=geoPoints(f),props=f.properties||{},start=Number(props.sample_start),end=Number(props.sample_end_exclusive),count=Number(props.geometry_points);
+   if(Number(props.segment_index)!==i||!Number.isInteger(start)||!Number.isInteger(end)||start<lastEnd||end<=start||end>summary.input_samples||count!==end-start||pts.length!==Math.max(2,count)||props.geometry_kind!=="projected_samples"||props.distance_kind!=="selected_network_transitions")throw Error("Invalid native match segment");
+   for(let k=start;k<end;k++)covered.add(k);
+   lastEnd=end;result.push(...markers(pts,count));
+  }
+  const omitted=new Set(summary.unmatched_indices);
+  if(omitted.size!==summary.unmatched_indices.length||covered.size!==summary.matched_samples||[...omitted].some(i=>!Number.isInteger(i)||i<0||i>=summary.input_samples||covered.has(i)))throw Error("Invalid native match coverage");
+  $("result").replaceChildren(...result);metricLabels("Network distance","Duration","Matched fixes");
+  $("distance").textContent=(summary.network_distance_m/1000).toFixed(2)+" km";$("duration").textContent="Not measured";$("points").textContent=summary.matched_samples+"/"+summary.input_samples;
+  status(mode+" · Native result · "+features.length+" segment"+(features.length===1?"":"s"));return;
+ }
+ const f=data.features?.[0],pts=geoPoints(f),metrics=f.properties||{};
+ const distance=Number(metrics.distance_m),duration=Number(metrics.duration_s),count=metrics.geometry_points===undefined?pts.length:Number(metrics.geometry_points);
+ if(data.features.length!==1||!Number.isFinite(distance)||distance<0||!Number.isFinite(duration)||duration<0||!Number.isInteger(count)||count<1||count>pts.length)throw Error("Missing native metrics");
+ $("result").replaceChildren(...markers(pts,count));metricLabels("Distance","Duration estimate","Geometry points");
+ $("distance").textContent=(distance/1000).toFixed(2)+" km";$("duration").textContent=duration.toFixed(1)+" s";$("points").textContent=count;status(mode+" · Native result");
+}
+function clear(){for(const key of ["distance","duration","points"])$(key).textContent="—";metricLabels("Distance","Duration","Geometry points");$("result").replaceChildren();}
 async function run(mode,url,options){if(!project)return;const id=++requestId;busy(true);clear();status("Computing "+mode.toLowerCase()+"…");try{const data=await api(url,options);if(id===requestId)render(data,mode)}catch(e){if(id===requestId)status(e.message,true)}finally{if(id===requestId)busy(false)}}
 $("route-btn").addEventListener("click",()=>{const query=new URLSearchParams({from:$("origin").value,to:$("dest").value,algo:$("algo").value});run("Route","/api/v1/route?"+query);});
 $("swap-btn").addEventListener("click",()=>{[$("origin").value,$("dest").value]=[$("dest").value,$("origin").value];});

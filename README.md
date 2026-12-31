@@ -133,7 +133,7 @@ make test
 make build
 ```
 
-The workflow also constructs a deterministic native source archive from exact Git blobs, checks its manifest and SHA-256, extracts it into an independent directory, rebuilds and runs the suite there. A detached CLI probe verifies four routing algorithms against a synthetic directed import and checks a three-point GPX-to-GeoJSON result. The archive is a CI artifact; it is not a published versioned release or proof of the separate C ABI/SDK deployment.
+The workflow also constructs a deterministic native source archive from exact Git blobs, checks its manifest and SHA-256, extracts it into an independent directory, rebuilds and runs the suite there. Detached CLI and loopback HTTP probes verify four routing algorithms, the segmented GPS receipt and Python SDK consumption against the same synthetic graph. The archive includes the companion Python SDK source and verifies it against the relocated local server. The archive is a CI artifact; it is not a published versioned release or proof of the separate C ABI/SDK deployment.
 
 ---
 
@@ -173,6 +173,8 @@ TURN-BY-TURN INSTRUCTIONS:
 ./bin/rhumb match --gpx data/sample_traces/urban_delivery.gpx --output matched.geojson
 ```
 
+The match output is a GeoJSON FeatureCollection with a separate LineString for each contiguous decoded segment. Its summary counts input and matched fixes, lists unmatched sample indices, gives segment count, selected network transition distance and average confidence. Feature properties include a half-open input sample range and projected geometry kind. Singleton segments duplicate the coordinate only for valid GeoJSON; no chord joins explicit track boundaries, observed long time gaps or unmatched samples. The displayed geometry is projected observations, not reconstructed road geometry. Distance is the selected network transition length; GPX duration is not inferred.
+
 ### 3. Network Inspection
 
 ```bash
@@ -195,7 +197,7 @@ The dispatcher implements these request routes:
 | `/api/v1/health` | GET | System health, version, and active vehicle profile |
 | `/api/v1/network` | GET | Bounded directed graph geometry |
 | `/api/v1/route?from=lat,lon&to=lat,lon&algo=astar` | GET | Shortest path geometry, distance, duration and original geometry count |
-| `/api/v1/match` | POST | HMM Viterbi trajectory map-matching |
+| `/api/v1/match` | POST | GPX to segmented GeoJSON with native match summary (same schema as CLI) |
 | `/api/v1/isochrone?center=lat,lon&time=300` | GET | Reachable travel-time boundary polygon |
 | `/api/v1/tiles/{z}/{x}/{y}.mvt` | GET | Dynamic Mapbox Vector Tile protobuf |
 
@@ -229,8 +231,15 @@ matched = client.match([
     (37.7840, -122.4130)
 ])
 print(f"Matched distance: {matched.total_distance_m:.1f} m")
-# The daemon returns the matched geometry, not per-point matches or confidence.
+# The current daemon reports confidence, excluded fixes and separate segments.
+for segment in matched.segments:
+    print(segment.sample_start, segment.sample_end_exclusive, segment.geometry)
+# For explicit GPX section boundaries and timestamps:
+# matched = client.match_gpx(gpx_text)
+# Legacy single-feature responses remain accepted, without invented metadata.
 ```
+
+The SDK returns `segments` as separate projected observation ranges; `matched_geometry` is populated only for a single decoded segment (or the historical flat response), so consumers cannot accidentally draw a cross-gap line from the current response. The native server does not expose individual matched edge IDs; `matched_points` remains empty for this GeoJSON format. Route responses continue to include routing duration estimates.
 
 ### C Foreign Function Interface (ABI)
 
