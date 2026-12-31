@@ -105,4 +105,48 @@ fn test_temporal_gap_restarts_viterbi_from_local_emissions() {
 	// sampling gap means each segment must choose its own closest candidate.
 	assert res.matched_points[0].edge_id == 0
 	assert res.matched_points[1].edge_id == 1
+	assert res.segment_starts == [0, 1]
+
+	// Exactly the threshold, equal timestamps and absent telemetry keep
+	// the previous transition semantics, rather than splitting on every fix.
+	for ts in [f64(1120.0), 1000.0, 0.0] {
+		continuous := m.match_trajectory(&g, [first, GPSPoint{coord: second.coord, timestamp_sec: ts}], graph.car_profile()) or {
+			panic('continuous match missing')
+		}
+		assert continuous.segment_starts == [0]
+		assert continuous.matched_points[0].edge_id == continuous.matched_points[1].edge_id
+	}
+	missing := GPSPoint{coord: core.Coord{lat: 0.1, lon: 1.0}}
+	split := m.match_trajectory(&g, [missing, first, missing, second, missing], graph.car_profile()) or {
+		panic('missing-fix match missing')
+	}
+	assert split.segment_starts == [1, 3]
+	assert split.matched_points.len == 5
+	for i in [0, 2, 4] {
+		assert split.matched_points[i].edge_id == graph.infinity_weight
+	}
+	assert split.matched_points[1].edge_id == 0
+	assert split.matched_points[3].edge_id == 1
+	single := m.match_trajectory(&g, [first], graph.car_profile()) or { panic('single match missing') }
+	assert single.segment_starts == [0]
+}
+
+fn test_duplicate_projection_ties_choose_lower_edge_id() {
+	mut b := graph.new_graph_builder()
+	a := core.Coord{lat: 0.0, lon: 1.0}
+	z := core.Coord{lat: 0.0, lon: 1.001}
+	u := b.add_node(1, a, 0)
+	v := b.add_node(2, z, 0)
+	w := b.add_node(3, a, 0)
+	x := b.add_node(4, z, 0)
+	b.add_edge(u, v, 111.0, 30.0, .residential, graph.access_car, .forward_only,
+		.asphalt, 'first', []core.Coord{})
+	b.add_edge(w, x, 111.0, 30.0, .residential, graph.access_car, .forward_only,
+		.asphalt, 'duplicate', []core.Coord{})
+	g := b.build()
+	m := new_map_matcher()
+	pts := [GPSPoint{coord: a}, GPSPoint{coord: z}]
+	res := m.match_trajectory(&g, pts, graph.car_profile()) or { panic('tie match missing') }
+	assert res.segment_starts == [0]
+	assert res.matched_edges == [u32(0)]
 }

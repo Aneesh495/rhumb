@@ -96,3 +96,30 @@ Rhumb provides gap-resilient recovery:
 - If observation `t` has zero road candidates within the search radius, the trellis treats step `t` as a discontinuity, resetting state expansion at step `t + 1`.
 - When backtracking discovers a disconnected segment, the algorithm bridges the gap by retaining the raw GPS coordinate without injecting spurious long-distance jumps across the globe.
 - Average match confidence is reported as the normalized mean of individual candidate emission confidences.
+
+
+### Temporal segment boundaries
+
+A positive finite timestamp is treated as observed telemetry; zero, NaN
+and infinite timestamps do not establish a temporal gap. For successive
+known timestamps, a forward interval strictly greater than the configured
+`MapMatcher.max_gap_sec` (default 120 seconds) starts a new trellis segment.
+An empty candidate layer also separates segments. The next segment starts
+with its local emission values and no predecessor link. Backtracking
+therefore selects the best path within each previous segment independently.
+Equal scores choose the lower edge ID, keeping the result deterministic.
+
+The native match result exposes `segment_starts`, the zero-based indices
+of the first matched sample in each segment, excluding unmatched fixes.
+It still returns one aligned point per input fix and the unmatched sentinel.
+The existing flat geometry and total distance remain a projection-sample
+polyline and sum of geodesic chords (including original unmatched fixes),
+not a continuous road path or a network-distance measurement. Segment
+indices can be used to avoid joining observations across known gaps.
+Directed reachability of transitions is a separate concern from temporal
+segmentation.
+
+The native fixture tests parallel road candidates at exactly the threshold,
+beyond it, equal and absent times, missing first/intermediate/trailing
+observations, one-point traces and duplicate-projection ties. All coordinates
+are synthetic.

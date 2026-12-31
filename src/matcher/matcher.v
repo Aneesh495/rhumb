@@ -24,6 +24,14 @@ pub fn new_map_matcher() MapMatcher {
 	}
 }
 
+// Zero or non-finite timestamps are unspecified telemetry. Only an observed
+// positive forward interval beyond the configured bound starts a new segment.
+fn (m &MapMatcher) temporal_gap(previous f64, current f64) bool {
+	return previous > 0.0 && previous <= math.max_f64 && current > 0.0
+		&& current <= math.max_f64 && m.max_gap_sec >= 0.0
+		&& m.max_gap_sec <= math.max_f64 && current - previous > m.max_gap_sec
+}
+
 // match_trajectory aligns an ordered sequence of raw GPS fixes to the underlying road network graph.
 pub fn (m &MapMatcher) match_trajectory(g &graph.Graph, trajectory []GPSPoint, profile graph.VehicleProfile) ?MatchResult {
 	if trajectory.len == 0 {
@@ -55,6 +63,7 @@ pub fn (m &MapMatcher) match_trajectory(g &graph.Graph, trajectory []GPSPoint, p
 			matched_points: [matched]
 			matched_edges: [best.edge_id]
 			matched_geometry: [best.projected_coord]
+			segment_starts: [0]
 			total_distance_m: 0.0
 			average_confidence: conf
 		}
@@ -89,8 +98,10 @@ pub fn (m &MapMatcher) match_trajectory(g &graph.Graph, trajectory []GPSPoint, p
 	num_steps := trajectory.len
 	mut trellis := [][]f64{len: num_steps}
 	mut backtrack := [][]int{len: num_steps}
+	mut reset := []bool{len: num_steps}
 
 	// Initialize step 0
+	reset[0] = candidates_by_step[0].len > 0
 	trellis[0] = []f64{len: candidates_by_step[0].len, init: -math.max_f64}
 	backtrack[0] = []int{len: candidates_by_step[0].len, init: -1}
 
@@ -109,8 +120,10 @@ pub fn (m &MapMatcher) match_trajectory(g &graph.Graph, trajectory []GPSPoint, p
 			continue
 		}
 
-		if prev_candidates.len == 0 {
-			// Discontinuity reset: initialize from current emission
+		if prev_candidates.len == 0
+			|| m.temporal_gap(trajectory[t - 1].timestamp_sec, trajectory[t].timestamp_sec) {
+			// Restart from current emissions; no transition crosses this gap.
+			reset[t] = true
 			for j in 0 .. curr_candidates.len {
 				trellis[t][j] = curr_candidates[j].emission_log_prob
 			}
@@ -135,7 +148,8 @@ pub fn (m &MapMatcher) match_trajectory(g &graph.Graph, trajectory []GPSPoint, p
 				trans_log_p := transition_log_probability(euclidean_dist, network_dist, m.beta)
 				total_p := trellis[t - 1][i] + trans_log_p + curr_cand.emission_log_prob
 
-				if total_p > max_prob {
+				if total_p > max_prob || (total_p == max_prob && best_prev >= 0
+					&& prev_cand.edge_id < prev_candidates[best_prev].edge_id) {
 					max_prob = total_p
 					best_prev = i
 				}
@@ -159,7 +173,8 @@ pub fn (m &MapMatcher) match_trajectory(g &graph.Graph, trajectory []GPSPoint, p
 	// Search backwards for the latest step with valid trellis candidates
 	for t := num_steps - 1; t >= 0; t-- {
 		for j in 0 .. candidates_by_step[t].len {
-			if trellis[t][j] > max_final_prob {
+			if trellis[t][j] > max_final_prob || (trellis[t][j] == max_final_prob
+				&& best_final_idx >= 0 && candidates_by_step[t][j].edge_id < candidates_by_step[t][best_final_idx].edge_id) {
 				max_final_prob = trellis[t][j]
 				best_final_idx = j
 				best_final_step = t
@@ -184,7 +199,8 @@ pub fn (m &MapMatcher) match_trajectory(g &graph.Graph, trajectory []GPSPoint, p
 				mut best_j := 0
 				mut best_p := -math.max_f64
 				for j in 0 .. candidates_by_step[t].len {
-					if trellis[t][j] > best_p {
+					if trellis[t][j] > best_p || (trellis[t][j] == best_p
+						&& candidates_by_step[t][j].edge_id < candidates_by_step[t][best_j].edge_id) {
 						best_p = trellis[t][j]
 						best_j = j
 					}
@@ -210,6 +226,8 @@ pub fn (m &MapMatcher) match_trajectory(g &graph.Graph, trajectory []GPSPoint, p
 	mut full_geom := []core.Coord{}
 	mut total_dist_m := 0.0
 	mut total_conf := 0.0
+	mut segment_starts := []int{}
+	mut previous_valid := false
 
 	for t in 0 .. num_steps {
 		pt := trajectory[t]
@@ -238,12 +256,17 @@ pub fn (m &MapMatcher) match_trajectory(g &graph.Graph, trajectory []GPSPoint, p
 			confidence: conf
 		}
 
+		if is_valid_cand && (!previous_valid || reset[t]) {
+			segment_starts << t
+		}
+		previous_valid = is_valid_cand
 		if is_valid_cand && (matched_edges.len == 0 || matched_edges[matched_edges.len - 1] != cand.edge_id) {
 			matched_edges << cand.edge_id
 		}
 	}
 
-	// Stitch road geometry between successive matched projections
+	// Preserve the legacy flat projection polyline and chord distance.
+	// Segment starts carry the discontinuities; these chords are not road routes.
 	for i in 0 .. (matched_points.len - 1) {
 		p1 := matched_points[i].matched_coord
 		p2 := matched_points[i + 1].matched_coord
@@ -260,6 +283,7 @@ pub fn (m &MapMatcher) match_trajectory(g &graph.Graph, trajectory []GPSPoint, p
 		matched_points: matched_points
 		matched_edges: matched_edges
 		matched_geometry: full_geom
+		segment_starts: segment_starts
 		total_distance_m: total_dist_m
 		average_confidence: avg_conf
 	}
