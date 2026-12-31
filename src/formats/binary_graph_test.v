@@ -96,6 +96,13 @@ fn test_binary_graph_rejects_invalid_topology_and_trailing_bytes() {
 	if !binary_fixture_rejected(path, raw[..raw.len - 1]) {
 		accepted << 'truncated table'
 	}
+	// Only run these allocation-limit cases on the bounded reader.
+	mut huge_nodes := raw.clone()
+	huge_nodes[binary_magic.len + 3] = 0x7f
+	assert binary_fixture_rejected(path, huge_nodes)
+	mut huge_geometry := raw.clone()
+	huge_geometry[edge + 34] = 0x7f
+	assert binary_fixture_rejected(path, huge_geometry)
 	println('accepted invalid binary fixtures: ${accepted}')
 	assert accepted.len == 0, 'invalid binary graph accepted'
 	write_graph_fixture(path, raw)
