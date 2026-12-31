@@ -59,6 +59,14 @@ try:
             page.locator("#swap-btn").click()
             page.locator("#route-btn").click()
             expect(page.locator("#status")).to_have_text("Route · Native result")
+            original_destination = page.locator("#dest").input_value()
+            page.locator("#dest").fill(page.locator("#origin").input_value())
+            page.locator("#route-btn").click()
+            expect(page.locator("#status")).to_have_text("Route · Native result")
+            expect(page.locator("#distance")).to_have_text("0.00 km")
+            expect(page.locator("#duration")).to_have_text("0.0 s")
+            expect(page.locator("#points")).to_have_text("1")
+            page.locator("#dest").fill(original_destination)
             page.locator("#origin").fill("invalid")
             page.locator("#route-btn").click()
             expect(page.locator("#status")).to_contain_text("invalid")
@@ -71,7 +79,7 @@ try:
             assert not external and not errors, (external, errors)
             context.close()
         browser.close()
-    print("Offline Chromium: desktop/mobile, 80 directed edges/25 nodes, four equal cost routes, swap, malformed input, GPX and no external requests.")
+    print("Offline Chromium: desktop/mobile, 80 directed edges/25 nodes, four equal cost routes, swap, same-origin, malformed input, GPX and no external requests.")
 finally:
     if p.poll() is None:
         p.terminate()
