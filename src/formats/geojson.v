@@ -2,6 +2,7 @@ module formats
 
 import core
 import graph
+import matcher
 import json2
 import math
 import os
@@ -69,6 +70,78 @@ pub fn route_to_geojson(geometry []core.Coord, distance_m f64, duration_ms u32) 
 	}
 
 	return json2.encode(fc, escape_unicode: true, time_as_unix: true)
+}
+
+
+// MatchGeoJSONSummary reports selected observations separately from excluded
+// fixes; network length excludes gaps rather than connecting them by chords.
+pub struct MatchGeoJSONSummary {
+pub:
+	input_samples int
+	matched_samples int
+	unmatched_indices []int
+	segment_count int
+	network_distance_m f64
+	average_confidence f64
+}
+
+pub struct MatchGeoJSONCollection {
+pub:
+	doc_type string @[json: 'type']
+	features []GeoJSONFeature
+	summary MatchGeoJSONSummary
+}
+
+// match_to_geojson exports one projected-sample LineString per decoded
+// segment. The measured network transition length is not the length of
+// these projected chords; no elapsed duration is inferred from distance.
+pub fn match_to_geojson(result matcher.MatchResult) string {
+	mut unmatched := []int{}
+	for i, pt in result.matched_points {
+		if pt.edge_id == graph.infinity_weight {
+			unmatched << i
+		}
+	}
+	mut features := []GeoJSONFeature{cap: result.segments.len}
+	for i, segment in result.segments {
+		if segment.start_index < 0 || segment.end_index > result.matched_points.len
+			|| segment.start_index >= segment.end_index {
+			continue
+		}
+		mut coords := [][]f64{cap: segment.end_index - segment.start_index}
+		for pt in result.matched_points[segment.start_index..segment.end_index] {
+			coords << [pt.matched_coord.lon, pt.matched_coord.lat]
+		}
+		count := coords.len
+		if count == 1 {
+			coords << coords[0].clone()
+		}
+		features << GeoJSONFeature{
+			feat_type: 'Feature'
+			geometry: GeoJSONGeometry{geom_type: 'LineString', coordinates: coords}
+			properties: {
+				'segment_index': i.str()
+				'sample_start': segment.start_index.str()
+				'sample_end_exclusive': segment.end_index.str()
+				'geometry_points': count.str()
+				'distance_m': '${segment.network_distance_m:.1f}'
+				'distance_kind': 'selected_network_transitions'
+				'geometry_kind': 'projected_samples'
+			}
+		}
+	}
+	return json2.encode(MatchGeoJSONCollection{
+		doc_type: 'FeatureCollection'
+		features: features
+		summary: MatchGeoJSONSummary{
+			input_samples: result.matched_points.len
+			matched_samples: result.matched_points.len - unmatched.len
+			unmatched_indices: unmatched
+			segment_count: features.len
+			network_distance_m: result.network_distance_m
+			average_confidence: result.average_confidence
+		}
+	}, escape_unicode: true, time_as_unix: true)
 }
 
 // parse_geojson_linestrings extracts line string features from raw GeoJSON text.

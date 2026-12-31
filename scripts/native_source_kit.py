@@ -92,6 +92,10 @@ def cli_checks(source, run_dir):
     assert "Trajectory matched" in output and dest.is_file(), output
     geojson = json.loads(dest.read_text())
     assert geojson["type"] == "FeatureCollection"
+    assert geojson["summary"]["matched_samples"] == 3
+    assert geojson["summary"]["unmatched_indices"] == []
+    assert geojson["summary"]["segment_count"] == 1
+    assert "duration_s" not in geojson["features"][0]["properties"]
     coords = geojson["features"][0]["geometry"]["coordinates"]
     assert len(coords) == 3
     for (actual_lon, actual_lat), (lat, lon) in zip(coords, points):

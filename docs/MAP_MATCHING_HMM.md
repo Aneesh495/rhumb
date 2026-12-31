@@ -100,8 +100,11 @@ Rhumb provides gap-resilient recovery:
 
 ### Temporal segment boundaries
 
-A positive finite timestamp is treated as observed telemetry; zero, NaN
-and infinite timestamps do not establish a temporal gap. For successive
+A GPX timestamp is explicitly observed even when its Unix value is zero or
+negative. For older callers, a positive finite timestamp without an explicit
+presence flag is also observed. Absent or non-finite values do not establish
+a temporal gap. A new GPX track or track section always separates decoding,
+even when its first sample has no timestamp. For successive
 known timestamps, a forward interval strictly greater than the configured
 `MapMatcher.max_gap_sec` (default 120 seconds) starts a new trellis segment.
 An empty candidate layer also separates segments. The next segment starts
@@ -110,7 +113,14 @@ therefore selects the best path within each previous segment independently.
 Equal scores choose the lower edge ID, keeping the result deterministic.
 
 The native match result exposes `segment_starts`, the zero-based indices
-of the first matched sample in each segment, excluding unmatched fixes.
+of the first matched sample in each segment, excluding unmatched fixes, and
+`segments` with half-open observation ranges and selected transition lengths.
+The forward trellis retains the length corresponding to each winning
+predecessor; backtracking selects that same length without another routing
+query. Each segment sums only adjacent transitions in its selected path;
+there is no length contribution at reset or unmatched samples. This adds
+one scalar per candidate state (O(sum of candidate counts) storage), not
+another graph search.
 It still returns one aligned point per input fix and the unmatched sentinel.
 The existing flat geometry and total distance remain a projection-sample
 polyline and sum of geodesic chords (including original unmatched fixes),
@@ -144,3 +154,22 @@ full trace against the uncached implementation. A repeated-link fixture
 checks 256 actual router invocations without reuse versus two with reuse;
 a no-reuse fixture checks twelve invocations on both paths. These are
 operation counts, not runtime throughput or reconstructed road geometry.
+
+### GPX ingestion and native CLI export
+
+The pinned V standard XML parser reads unprefixed GPX track/section/point
+children, including inline and multiline elements, quoted attributes, and
+self-closing points. DTDs are rejected before parsing; malformed document,
+strict coordinate and supplied timestamp/speed errors reject the trace.
+RFC 3339 timestamps are normalized to absolute seconds, including numeric
+UTC offsets and fractional seconds. Missing time remains unspecified rather
+than being replaced by an invented cadence. A track section start survives
+round-trip export, including epoch zero and ordinary positive timestamps.
+The CLI exports one GeoJSON LineString per selected contiguous segment;
+its geometry is projected samples, not reconstructed road geometry. A
+single selected sample repeats its position solely to meet the LineString
+minimum. The collection summary contains matched/unmatched counts, explicit
+unmatched sample indices, segment count and selected network transition
+length. It does not invent an elapsed trip duration. The older local HTTP
+match response still has its legacy flat projected geometry and distance-based
+duration estimate until its SDK and workbench consumers migrate together.
