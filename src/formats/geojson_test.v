@@ -1,5 +1,7 @@
 module formats
 
+import matcher
+
 import core
 import graph
 import json2
@@ -70,4 +72,31 @@ fn test_geojson_stationary_route_and_empty_geometry() {
 		panic('invalid empty GeoJSON')
 	}
 	assert empty.features.len == 0
+}
+
+fn test_match_geojson_never_joins_unmatched_or_disconnected_samples() {
+	result := matcher.MatchResult{
+		matched_points: [
+			matcher.MatchedPoint{matched_coord: core.Coord{lat: 1, lon: 2}, edge_id: 7},
+			matcher.MatchedPoint{matched_coord: core.Coord{lat: 1, lon: 3}, edge_id: 7},
+			matcher.MatchedPoint{matched_coord: core.Coord{lat: 10, lon: 10}, edge_id: graph.infinity_weight},
+			matcher.MatchedPoint{matched_coord: core.Coord{lat: 3, lon: 4}, edge_id: 9},
+		]
+		segments: [
+			matcher.MatchSegment{start_index: 0, end_index: 2, network_distance_m: 125.0},
+			matcher.MatchSegment{start_index: 3, end_index: 4},
+		]
+		network_distance_m: 125.0
+		average_confidence: 0.8
+	}
+	raw := match_to_geojson(result)
+	assert !raw.contains('duration')
+	parsed := json2.decode[MatchGeoJSONCollection](raw) or { panic('invalid match collection') }
+	assert parsed.features.len == 2
+	assert parsed.features[0].geometry.coordinates == [[2.0, 1.0], [3.0, 1.0]]
+	assert parsed.features[1].geometry.coordinates == [[4.0, 3.0], [4.0, 3.0]]
+	assert parsed.features[1].properties['geometry_points'] == '1'
+	assert parsed.summary.unmatched_indices == [2]
+	assert parsed.summary.matched_samples == 3
+	assert parsed.summary.network_distance_m == 125.0
 }

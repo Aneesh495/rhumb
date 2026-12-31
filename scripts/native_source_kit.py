@@ -92,11 +92,42 @@ def cli_checks(source, run_dir):
     assert "Trajectory matched" in output and dest.is_file(), output
     geojson = json.loads(dest.read_text())
     assert geojson["type"] == "FeatureCollection"
+    assert geojson["summary"]["matched_samples"] == 3
+    assert geojson["summary"]["unmatched_indices"] == []
+    assert geojson["summary"]["segment_count"] == 1
+    assert "duration_s" not in geojson["features"][0]["properties"]
     coords = geojson["features"][0]["geometry"]["coordinates"]
     assert len(coords) == 3
     for (actual_lon, actual_lat), (lat, lon) in zip(coords, points):
         assert abs(actual_lon - lon) < 1e-7 and abs(actual_lat - lat) < 1e-7
-    print("Detached native CLI: four forward routes, four unreachable reverse controls, three matched coordinates.")
+    # Explicit section boundary, observed long interval, and an unmatched
+    # sample are three distinct discontinuities. No straight line joins them.
+    segmented = run_dir / "segmented.gpx"
+    def fix(lat, lon, timestamp=None):
+        body = f"<time>{timestamp}</time>" if timestamp is not None else ""
+        return f'<trkpt lat="{lat}" lon="{lon}">{body}</trkpt>'
+    segmented.write_text("<gpx><trk><trkseg>" +
+        fix(*points[0], "1970-01-01T00:00:00Z") +
+        fix(*points[1], "1970-01-01T00:00:10Z") +
+        "</trkseg><trkseg>" +
+        fix(*points[2], "1970-01-01T00:00:20Z") +
+        fix(*points[1], "1970-01-01T00:02:31Z") +
+        fix(0.0, 0.0) + fix(*points[0]) + "</trkseg></trk></gpx>")
+    output = cli("match", "--gpx", str(segmented), "--output", str(dest))
+    assert "Decoded Trace Segments: 4" in output, output
+    geojson = json.loads(dest.read_text())
+    assert geojson["summary"]["input_samples"] == 6
+    assert geojson["summary"]["matched_samples"] == 5
+    assert geojson["summary"]["unmatched_indices"] == [4]
+    assert geojson["summary"]["segment_count"] == 4
+    ranges = [(int(f["properties"]["sample_start"]), int(f["properties"]["sample_end_exclusive"]))
+              for f in geojson["features"]]
+    assert ranges == [(0, 2), (2, 3), (3, 4), (5, 6)], ranges
+    for f in geojson["features"]:
+        assert len(f["geometry"]["coordinates"]) == 2
+        assert "duration_s" not in f["properties"]
+    assert 0 < geojson["summary"]["network_distance_m"] < 200
+    print("Detached native CLI: four forward routes, four unreachable reverse controls, three matched coordinates, and four explicit/temporal/unmatched trace segments.")
 
 
 def main():

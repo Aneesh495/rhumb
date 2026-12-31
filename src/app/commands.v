@@ -209,12 +209,12 @@ fn run_match_cmd(args []string) {
 	}
 
 	print_success('Trajectory matched with ${match_res.average_confidence * 100.0:.1f}% confidence!')
-	println('  Matched Distance: ${match_res.total_distance_m:.1f} meters')
+	println('  Selected Network Distance: ${match_res.network_distance_m:.1f} meters')
+	println('  Decoded Trace Segments: ${match_res.segments.len}')
 	println('  Road Segments: ${match_res.matched_edges.len}')
 
 	if out_path.len > 0 {
-		geojson_str := formats.route_to_geojson(match_res.matched_geometry, match_res.total_distance_m,
-			u32(match_res.total_distance_m / 12.0 * 1000.0))
+		geojson_str := formats.match_to_geojson(match_res)
 		os.write_file(out_path, geojson_str) or {
 			print_error('Failed to write output to ${out_path}')
 			return
