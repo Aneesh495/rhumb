@@ -1,7 +1,5 @@
 module graph
 
-import math
-
 // VehicleProfile dictates routing behavior, traversal cost formulas, and turn penalties.
 pub struct VehicleProfile {
 pub:
@@ -124,6 +122,10 @@ pub fn foot_profile() VehicleProfile {
 
 // compute_traversal_ms calculates edge traversal time in milliseconds for the given profile.
 pub fn (p VehicleProfile) compute_traversal_ms(edge EdgeAttribute) u32 {
+	// Negative or NaN distance cannot produce a valid traversal time.
+	if !(edge.length_m >= 0.0) {
+		return infinity_weight
+	}
 	// Check access permissions
 	if (edge.access & p.access_mask) == 0 {
 		return infinity_weight // Impassable
@@ -147,8 +149,11 @@ pub fn (p VehicleProfile) compute_traversal_ms(edge EdgeAttribute) u32 {
 	}
 
 	speed_mps := f64(speed_kph) * 1000.0 / 3600.0
-	seconds := edge.length_m / speed_mps
-	ms := u32(math.max(1.0, seconds * 1000.0))
-
-	return ms
+	milliseconds := edge.length_m / speed_mps * 1000.0
+	// Comparisons also exclude NaN and infinity. Never cast an out-of-domain
+	// floating-point value to u32; the all-ones sentinel is not a finite cost.
+	if !(milliseconds >= 0.0 && milliseconds < f64(infinity_weight)) {
+		return infinity_weight
+	}
+	return if milliseconds < 1.0 { u32(1) } else { u32(milliseconds) }
 }
