@@ -3,6 +3,7 @@ module formats
 import core
 import graph
 import json2
+import math
 import os
 
 // GeoJSONFeatureCollection models a GeoJSON document per RFC 7946.
@@ -68,10 +69,39 @@ pub fn parse_geojson_linestrings(raw_json string) ?[]GeoJSONFeature {
 	return result
 }
 
+// Exact endpoint identity; normalize signed zero but do not snap nearby
+// coordinates or create intersections at arbitrary line crossings.
+fn coordinate_key(c core.Coord) string {
+	lat := if c.lat == 0.0 { u64(0) } else { math.f64_bits(c.lat) }
+	lon := if c.lon == 0.0 { u64(0) } else { math.f64_bits(c.lon) }
+	return '${lat}:${lon}'
+}
+
+fn intern_network_node(mut builder graph.GraphBuilder, mut nodes map[string]u32, c core.Coord) u32 {
+	key := coordinate_key(c)
+	if key in nodes {
+		return nodes[key]
+	}
+	mut next_id := i64(builder.nodes.len) + 1000000
+	for {
+		if next_id !in builder.node_map {
+			break
+		}
+		next_id++
+	}
+	id := builder.add_node(next_id, c, 0.0)
+	nodes[key] = id
+	return id
+}
+
 // load_geojson_to_graph populates a GraphBuilder from GeoJSON LineString road network data.
 pub fn load_geojson_to_graph(raw_json string, mut builder graph.GraphBuilder) ?int {
 	features := parse_geojson_linestrings(raw_json) or { return none }
 	mut edges_added := 0
+	mut nodes := map[string]u32{}
+	for node in builder.nodes {
+		nodes[coordinate_key(node.coord)] = node.node_id
+	}
 
 	for feat in features {
 		coords_raw := feat.geometry.coordinates
@@ -80,25 +110,23 @@ pub fn load_geojson_to_graph(raw_json string, mut builder graph.GraphBuilder) ?i
 		}
 
 		mut coords := []core.Coord{cap: coords_raw.len}
+		mut valid := true
 		for c in coords_raw {
-			if c.len >= 2 {
-				coords << core.Coord{
-					lon: c[0]
-					lat: c[1]
-				}
+			if c.len < 2 {
+				valid = false
+				break
 			}
+			pt := core.Coord{lon: c[0], lat: c[1]}
+			if !pt.is_valid() {
+				valid = false
+				break
+			}
+			coords << pt
 		}
 
-		if coords.len < 2 {
+		if !valid || coords.len < 2 {
 			continue
 		}
-
-		// Create or lookup node at start and end
-		start_id := i64(builder.nodes.len + 1000000)
-		end_id := i64(builder.nodes.len + 1000001)
-
-		u := builder.add_node(start_id, coords[0], 0.0)
-		v := builder.add_node(end_id, coords[coords.len - 1], 0.0)
 
 		// Calculate total length
 		mut total_len := 0.0
@@ -113,9 +141,28 @@ pub fn load_geojson_to_graph(raw_json string, mut builder graph.GraphBuilder) ?i
 			50.0
 		}
 
-		builder.add_edge(u, v, total_len, speed, graph.HighwayClass.primary, graph.access_car | graph.access_bike,
-			graph.OnewayFlag.bidirectional, graph.SurfaceType.asphalt, road_name, coords)
-		edges_added++
+		direction := feat.properties['oneway'] or { 'no' }
+		oneway := direction.to_lower().trim_space()
+		forward_only := oneway == 'yes' || oneway == 'true' || oneway == '1'
+		reverse_only := oneway == '-1' || oneway == 'reverse'
+		if !forward_only && !reverse_only && oneway !in ['no', 'false', '0', ''] {
+			continue // Unsupported direction metadata is not a bidirectional road.
+		}
+		u := intern_network_node(mut builder, mut nodes, coords[0])
+		v := intern_network_node(mut builder, mut nodes, coords[coords.len - 1])
+		if !reverse_only {
+			builder.add_edge(u, v, total_len, speed, graph.HighwayClass.primary,
+				graph.access_car | graph.access_bike, if forward_only { graph.OnewayFlag.forward_only } else { graph.OnewayFlag.bidirectional },
+				graph.SurfaceType.asphalt, road_name, coords)
+			edges_added++
+		}
+		if !forward_only {
+			reversed := coords.reverse()
+			builder.add_edge(v, u, total_len, speed, graph.HighwayClass.primary,
+				graph.access_car | graph.access_bike, if reverse_only { graph.OnewayFlag.forward_only } else { graph.OnewayFlag.bidirectional },
+				graph.SurfaceType.asphalt, road_name, reversed)
+			edges_added++
+		}
 	}
 
 	return edges_added
