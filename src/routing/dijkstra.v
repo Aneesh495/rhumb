@@ -99,12 +99,7 @@ pub fn dijkstra_shortest_path(g &graph.Graph, source u32, target u32, profile gr
 	for i in 0 .. path_edges.len {
 		edge := g.edges[path_edges[i]]
 		total_dist_m += edge.length_m
-		for pt in edge.geometry {
-			if full_geom.len == 0
-				|| (full_geom[full_geom.len - 1].lat != pt.lat && full_geom[full_geom.len - 1].lon != pt.lon) {
-				full_geom << pt
-			}
-		}
+		append_route_geometry(mut full_geom, edge.geometry)
 	}
 
 	return RouteResult{
@@ -266,12 +261,7 @@ pub fn bidirectional_dijkstra(g &graph.Graph, source u32, target u32, profile gr
 	for e_id in full_edges {
 		edge := g.edges[e_id]
 		total_dist_m += edge.length_m
-		for pt in edge.geometry {
-			if full_geom.len == 0
-				|| (full_geom[full_geom.len - 1].lat != pt.lat && full_geom[full_geom.len - 1].lon != pt.lon) {
-				full_geom << pt
-			}
-		}
+		append_route_geometry(mut full_geom, edge.geometry)
 	}
 
 	return RouteResult{

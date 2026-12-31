@@ -164,12 +164,7 @@ pub fn ch_query(ch &ContractedGraph, source u32, target u32, g &graph.Graph) ?Ro
 		edge := g.edges[e_id]
 		node_path << edge.target
 		total_dist_m += edge.length_m
-		for pt in edge.geometry {
-			if full_geom.len == 0
-				|| (full_geom[full_geom.len - 1].lat != pt.lat && full_geom[full_geom.len - 1].lon != pt.lon) {
-				full_geom << pt
-			}
-		}
+		append_route_geometry(mut full_geom, edge.geometry)
 	}
 
 	return RouteResult{
