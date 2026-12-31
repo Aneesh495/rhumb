@@ -52,12 +52,25 @@ try:
     assert status == 400 and "error" in json.loads(raw)
     status, mime, raw = fetch("/api/v1/route?from=invalid,invalid&to=37.7850,-122.4070")
     assert status == 400 and "error" in json.loads(raw)
+    for invalid in [
+        "/api/v1/route?from=37.7850,-122.4150&to=37.7850,-122.4070&algo=unknown",
+        "/api/v1/route?from=37.7850,-122.4150&from=37.7850,-122.4150&to=37.7850,-122.4070",
+        "/api/v1/isochrone?center=37.7850,-122.4150&time=999999999",
+        "/api/v1/tiles/23/0/0.mvt",
+        "/api/v1/tiles/12/4096/1583.mvt",
+    ]:
+        status, mime, raw = fetch(invalid)
+        assert status == 400 and mime == "application/json" and "error" in json.loads(raw), invalid
+    status, mime, raw = fetch("/api/v1/route?from=37.7850%2C-122.4150&to=37.7850%2C-122.4070")
+    assert status == 200 and json.loads(raw)["features"]
+    status, mime, raw = fetch("/api/v1/isochrone?center=37.7850,-122.4150&time=300")
+    assert status == 200 and json.loads(raw)["features"]
     assert fetch("/api/v1/health", "POST", b"")[0] == 405
     assert fetch("/api/v1/match")[0] == 405
     assert fetch("/unrecognized")[0] == 404
     status, mime, raw = fetch("/")
     assert status == 200 and mime == "text/html" and b"Rhumb" in raw
-    print("Native loopback listener: health, route, GPX, MVT, UI, and five error/method controls.")
+    print("Native loopback listener: health, route, GPX, MVT, UI, isochrone, encoded coordinates, and ten error/method controls.")
 finally:
     if p.poll() is None:
         p.terminate()

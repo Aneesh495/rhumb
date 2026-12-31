@@ -3,6 +3,7 @@ module server
 import core
 import formats
 import graph
+import json2
 import matcher
 import navigation
 import os
@@ -418,7 +419,7 @@ fn bad_request(msg string) HTTPResponse {
 		status_code: 400
 		status_text: 'Bad Request'
 		content_type: 'application/json'
-		body: '{"error":"${msg}"}'
+		body: json2.encode({'error': msg})
 		is_binary: false
 	}
 }
@@ -428,7 +429,7 @@ fn not_found(msg string) HTTPResponse {
 		status_code: 404
 		status_text: 'Not Found'
 		content_type: 'application/json'
-		body: '{"error":"${msg}"}'
+		body: json2.encode({'error': msg})
 		is_binary: false
 	}
 }
