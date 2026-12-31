@@ -78,3 +78,31 @@ fn test_unmatched_fix_does_not_alias_edge_zero() {
 	assert res.matched_points[1].edge_id == graph.infinity_weight
 	assert res.matched_points[2].edge_id == 0
 }
+
+
+fn test_temporal_gap_restarts_viterbi_from_local_emissions() {
+	mut b := graph.new_graph_builder()
+	a := core.Coord{lat: 0.0, lon: 1.0}
+	z := core.Coord{lat: 0.0, lon: 1.001}
+	c := core.Coord{lat: 0.0002, lon: 1.0}
+	d := core.Coord{lat: 0.0002, lon: 1.001}
+	u := b.add_node(1, a, 0)
+	v := b.add_node(2, z, 0)
+	w := b.add_node(3, c, 0)
+	x := b.add_node(4, d, 0)
+	b.add_edge(u, v, 111.0, 30.0, .residential, graph.access_car, .forward_only,
+		.asphalt, 'lower', []core.Coord{})
+	b.add_edge(w, x, 111.0, 30.0, .residential, graph.access_car, .forward_only,
+		.asphalt, 'upper', []core.Coord{})
+	g := b.build()
+	m := new_map_matcher()
+	first := GPSPoint{coord: core.Coord{lat: 0.0, lon: 1.0002}, timestamp_sec: 1000.0}
+	second := GPSPoint{coord: core.Coord{lat: 0.0002, lon: 1.0008}, timestamp_sec: 1120.01}
+	res := m.match_trajectory(&g, [first, second], graph.car_profile()) or {
+		panic('gap match missing')
+	}
+	// The disconnected roads both lie within the candidate radius. A long
+	// sampling gap means each segment must choose its own closest candidate.
+	assert res.matched_points[0].edge_id == 0
+	assert res.matched_points[1].edge_id == 1
+}
