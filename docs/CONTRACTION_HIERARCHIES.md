@@ -1,109 +1,33 @@
-# Contraction Hierarchies (CH) Algorithm
+# Contraction hierarchies in Rhumb
 
-Contraction Hierarchies (Geisberger, Sanders, Schultes, & Delling, 2008) is a speedup technique for shortest path computation on road networks. By preprocessing the road graph into a hierarchical overlay of upward shortcut edges, CH accelerates point-to-point shortest path queries from milliseconds down to single-digit microseconds, achieving speedups of 10x to 1000x over standard Dijkstra search.
+Rhumb implements a profile-specific contraction hierarchy (CH) over a directed road graph. The optimized quantity is integer travel duration in milliseconds, not geometric length. The hierarchy is a local static-graph index: changing edge access, costs, or vehicle profiles requires rebuilding it. The implementation and verification do not establish continental-scale throughput or a fixed speedup.
 
----
+## Cost domain and preprocessing invariant
 
-## 1. Mathematical Formulation
+Let G=(V,E), with nonnegative finite representable edge cost c(e) in [0,M−1], M=2^32−1. M denotes impassable, unreachable, or out-of-domain cost. The operation used by every contraction and query is
 
-Let `G = (V, E)` be a directed, weighted graph representing the road network with non-negative edge weight function `w: E -> R+`.
+    a ⊕ b = min(M, u64(a)+u64(b)).
 
-The goal of Contraction Hierarchies is to impose a total ordering `order: V -> {0, 1, ..., |V| - 1}` on the vertices such that:
-1. Every vertex `v in V` is contracted in order of increasing importance.
-2. Contracting a vertex `v` temporarily removes `v` from the remaining graph while preserving all shortest distances among the remaining uncontracted vertices.
-3. For every pair of incoming neighbors `u` and outgoing neighbors `w` of `v`, if the path `u -> v -> w` is the unique shortest path between `u` and `w` in the remaining uncontracted graph, a directed shortcut edge `(u, w)` with weight `w(u, w) = w(u, v) + w(v, w)` is added to the graph.
+This operation is associative and monotone on the saturated domain. In particular M cannot become finite by wrapping; any representable path has the same sum as ordinary nonnegative integer addition. An optimization must never use M as a traversable edge.
 
-```
-       Before Contraction                     After Contracting Node v
-       
-               v (contracted)                          v
-             /   \                                   /   \
-            /     \                                 /     \
-       e1  /       \ e2                        e1  /       \ e2
-          v         v                             v         v
-        u ----------> w                         u ----------> w
-              P                                    Shortcut e*
-        (if w(u,v)+w(v,w) < dist(u,w))             (bypasses v)
-```
+In `src/routing/ch_preprocess.v`, `ch_preprocess` initializes a dynamic directed adjacency structure from finite profile costs. Before contracting v, the working graph contains original edges and shortcuts; recursively expanding any shortcut yields an original directed walk of identical cost. For every remaining incoming arc u→v and outgoing arc v→w, consider the composite cost x=c(u,v)⊕c(v,w). If x=M or u=w, the implementation skips this pair. For a finite x, omit the shortcut only when `witness_path_exists` finds a remaining walk u→w of cost at most x without traversing v. Otherwise insert the arc with exactly x.
 
----
+Why this is safe: any finite shortest walk of remaining endpoints that uses v internally can replace that two-arc subpath with an equal-cost shortcut or a no-more-expensive witness avoiding v. Conversely, inserted arcs expand to original walks and cannot invent a lower-cost path. Nonnegative cycles may be removed without increasing cost. By induction over contraction order, this preserves finite optimum cost between uncontracted endpoints. This argument assumes correct graph construction and profile costs; it is not a claim of proof-assisted verification of the entire implementation.
 
-## 2. Node Ordering Heuristics
+Witness search is bounded to **20 popped vertices** in this implementation. Failure to find an existing witness causes an unnecessary shortcut, not removal of a required one. A successful witness must actually be reached within the cost and contracted-vertex constraints. The ordering heuristic estimates shortcut count minus remaining incident arc count and lazily updates its priority; it is an efficiency heuristic, not part of the distance-preservation condition.
 
-The order in which nodes are contracted dictates preprocessing duration and the number of shortcuts injected into the overlay. Rhumb evaluates node importance using a multi-factor priority metric:
+## Query and reconstruction
 
-### 2.1 Edge Difference Heuristic
+The retained forward CSR groups arcs by source with rank(source)<rank(target). Backward CSR groups arcs by original target and traverses incoming arcs whose source has higher rank. Both searches therefore ascend strictly. An original optimum has a representation that ascends to a meeting rank and then descends: replace local valleys via the contractions until there is no interior valley in the rank sequence. The two searches in `ch_query.v` retain tentative finite labels d_f and d_b and an incumbent μ=min(d_f(m)⊕d_b(m)) over discovered meetings. They stop when **both** minimum queue keys are at least μ (an empty queue has key M). Since costs are nonnegative, any completion using an unsettled prefix in either frontier cannot beat μ once both bounds hold. The result is an optimum cost under the static profile, not necessarily the same choice among equal-cost walks as Dijkstra.
 
-The primary metric is Edge Difference:
-`ED(v) = ShortcutsNeeded(v) - InDegree(v) - OutDegree(v)`
+Each primitive shortcut-table entry stores the original edge ID. A composite entry stores two stable child IDs from an earlier creation order; the children must meet at its midpoint and their saturated sum must equal the parent. The iterative `unpack_shortcut` pushes right then left so the stack emits original arcs in traversal order. Strictly decreasing child IDs exclude cycles. The outer reconstruction checks original edge bounds, edge-to-edge continuity, and final endpoint. `append_route_geometry` retains all polyline vertices except consecutive exactly equal coordinates, including shared seam endpoints. Distinct equal-cost routes may differ in distance or shape; no identical-geometric-path guarantee follows from the cost proof.
 
-- If `ED(v) < 0`, contracting `v` reduces the total edge count in the remaining graph (e.g., dead ends or degree-2 vertices).
-- If `ED(v) > 0`, contracting `v` increases the total edge count.
+## Complexity and practical limits
 
-Nodes with lower edge differences are contracted first, preserving high-degree arterial transit nodes (e.g., highway junctions) for the final stages of contraction.
+For n original vertices and e base arcs, let K be the number of original and shortcut entries retained. Storage is O(n+K) for the hierarchy and its CSR indices. Computing candidate shortcuts enumerates products of remaining incoming and outgoing degrees; lazy re-evaluation may repeat this work. Each bounded witness still allocates an indexed heap sized for the graph and can scan high-degree adjacency lists. Preprocessing time is therefore graph- and ordering-dependent, and K can grow quadratically or beyond due to parallel alternatives. No general logarithmic settled-vertex bound is established. An upward query with n visited vertices and K scanned arcs has binary-heap upper bound O((n+K) log n) and O(n) search state, plus O(h) emitted primitive/shortcut occurrences and O(p) geometry points for reconstruction. The stored DAG may share subpaths; output-sensitive expansion follows occurrences, not distinct table entries. These bounds do not assert a measured runtime advantage.
 
-### 2.2 Witness Path Search
+## Reproducible checks
 
-To determine whether a shortcut `(u, w)` is strictly required when contracting `v`, a local Dijkstra search (called a witness search) is performed from `u` to `w` in the uncontracted graph without traversing `v`:
+Run `make test` using the pinned V toolchain described in CI. `src/routing/directed_oracle_test.v` constructs 20 directed six-node graphs with disconnected components and parallel edges, derives reference costs using a separate u64 Floyd–Warshall implementation, and checks all 36 ordered vertex pairs on each graph. This is 720 CH comparisons and 3,600 comparisons across Dijkstra, bidirectional Dijkstra, A*, bidirectional A*, and ALT. The fixture uses coincident coordinates so the A* lower bound is zero; it does not independently validate arbitrary geographic heuristics. It also sums original edge costs independently and checks source, target and continuity. `cost_boundary_test.v` covers the reserved sentinel and addition overflow; `route_geometry_test.v` checks the full directed polyline and exact consecutive-seam deduplication. Individual tests are included in the native suite.
 
-```
-MaxWeight = w(u, v) + w(v, w)
-```
-
-The witness search expands outward from `u` with a search horizon bounded by `MaxWeight` and a hop limit of 50 settled vertices.
-- If a path from `u` to `w` is found with weight `dist(u, w) <= MaxWeight`, that path serves as a "witness", proving that `u -> v -> w` is not the unique shortest path. No shortcut is needed.
-- If no such witness exists, the shortcut `(u, w)` is mandatory and is injected into the contracted graph.
-
----
-
-## 3. Bidirectional Upward Query
-
-Once all vertices have been assigned a hierarchical rank `level(v)`, the contracted graph is partitioned into two Directed Acyclic Graphs (DAGs):
-1. **Upward Forward DAG:** Contains only edges `(u, v)` where `level(u) < level(v)`.
-2. **Upward Backward DAG:** Contains only edges `(u, v)` where `level(v) < level(u)`.
-
-### 3.1 Upward Search Algorithm
-
-To answer a query between source `s` and target `t`:
-1. Initialize a forward priority queue at `s` and a backward priority queue at `t`.
-2. The forward search relaxes only outgoing edges that lead to strictly higher-ranked vertices: `level(neighbor) > level(current)`.
-3. The backward search relaxes only incoming edges that lead to strictly higher-ranked vertices: `level(neighbor) > level(current)`.
-4. Both search spaces meet at one or more shared candidate meeting nodes `M`:
-   `dist(s, t) = min_{m in M} (dist_fwd(s, m) + dist_bwd(m, t))`
-5. Because searches only proceed upward in rank, the number of settled vertices is typically bounded by `O(log |V|)` rather than `O(|V|)`, eliminating tens of thousands of edge relaxations.
-
-```
-                  Meeting Node M (Highest Rank)
-                         /\
-                        /  \
-                       /    \
-                      /      \
-             Forward /        \ Backward
-             Search /          \ Search
-                   /            \
-                  s              t
-              (Source)        (Target)
-```
-
----
-
-## 4. Shortcut Unpacking and Route Reconstruction
-
-Shortcut edges represent condensed multi-hop paths. Each shortcut stores a reference to its intermediate bypassed vertex: `mid_node`.
-
-During query post-processing, Rhumb recursively expands shortcuts to retrieve the full vertex and edge sequence:
-
-```v
-fn unpack_shortcut(shortcut CHShortcut, mut node_path []u32) {
-    if !shortcut.is_shortcut || shortcut.mid_node == infinity_weight {
-        node_path << shortcut.target
-        return
-    }
-    // Recursively expand first half (source -> mid)
-    unpack_subpath(shortcut.source, shortcut.mid_node, mut node_path)
-    // Recursively expand second half (mid -> target)
-    unpack_subpath(shortcut.mid_node, shortcut.target, mut node_path)
-}
-```
-
-The reconstructed path is 100% identical in distance, travel duration, and geometric shape to the path computed by full uncontracted Dijkstra search, but obtained with orders of magnitude fewer vertex expansions.
+For empirical speed or memory claims, measure preprocessing and query separately with stated graph, cost profile, node/arc counts, shortcut count, query distribution, reachable fraction, cold/warm conditions, and expanded original-edge output. The algorithm here is based on the contraction-hierarchy technique in R. Geisberger, P. Sanders, D. Schultes and D. Delling, “Contraction Hierarchies: Faster and Simpler Hierarchical Routing in Road Networks” (WEA 2008); this document describes the current source and its specific limits rather than reproducing performance claims from that paper.

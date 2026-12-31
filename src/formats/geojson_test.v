@@ -2,6 +2,7 @@ module formats
 
 import core
 import graph
+import json2
 
 fn test_geojson_route_serialization() {
 	geom := [
@@ -54,4 +55,19 @@ fn test_geojson_to_graph_loader() {
 	assert g.edges[1].source == g.edges[0].target
 	assert g.edges[1].target == g.edges[0].source
 	assert g.edges[1].geometry == g.edges[0].geometry.reverse()
+}
+
+fn test_geojson_stationary_route_and_empty_geometry() {
+	pt := core.Coord{lat: 37.785, lon: -122.415}
+	payload := route_to_geojson([pt], 0.0, 0)
+	fc := json2.decode[GeoJSONFeatureCollection](payload) or { panic('invalid GeoJSON') }
+	assert fc.features.len == 1
+	assert fc.features[0].geometry.geom_type == 'LineString'
+	assert fc.features[0].geometry.coordinates == [[pt.lon, pt.lat], [pt.lon, pt.lat]]
+	assert fc.features[0].properties['geometry_points'] == '1'
+	assert fc.features[0].properties['duration_ms'] == '0'
+	empty := json2.decode[GeoJSONFeatureCollection](route_to_geojson([]core.Coord{}, 0.0, 0)) or {
+		panic('invalid empty GeoJSON')
+	}
+	assert empty.features.len == 0
 }
