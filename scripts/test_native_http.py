@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Verify the native CLI starts a real localhost listener and serves its own routes."""
+import json
+import pathlib
+import socket
+import subprocess
+import time
+import urllib.error
+import urllib.request
+import sys
+
+ROOT = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else pathlib.Path.cwd()
+with socket.socket() as listener:
+    listener.bind(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
+base = f"http://127.0.0.1:{port}"
+p = subprocess.Popen([str(ROOT / "bin/rhumb"), "serve", "--host", "127.0.0.1", "--port", str(port)],
+                     cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+def fetch(path, method="GET", data=None):
+    request = urllib.request.Request(base + path, method=method, data=data)
+    try:
+        response = urllib.request.urlopen(request, timeout=2)
+    except urllib.error.HTTPError as error:
+        response = error
+    with response:
+        return response.status, response.headers.get_content_type(), response.read()
+
+try:
+    for attempt in range(40):
+        if p.poll() is not None:
+            raise AssertionError("serve exited without listening: " + p.stdout.read()[-2000:])
+        try:
+            status, mime, raw = fetch("/api/v1/health")
+            break
+        except (OSError, urllib.error.URLError):
+            time.sleep(.1)
+    else:
+        raise AssertionError("native listener never became ready")
+    assert status == 200 and mime == "application/json"
+    assert json.loads(raw)["nodes"] == 25
+    status, mime, raw = fetch("/api/v1/route?from=37.7850,-122.4150&to=37.7850,-122.4070&algo=astar")
+    assert status == 200 and mime == "application/json"
+    assert len(json.loads(raw)["features"][0]["geometry"]["coordinates"]) >= 2
+    data = b'<gpx><trk><trkseg>\n<trkpt lat="37.7850" lon="-122.4140"></trkpt>\n<trkpt lat="37.7850" lon="-122.4130"></trkpt>\n</trkseg></trk></gpx>'
+    status, mime, raw = fetch("/api/v1/match", "POST", data)
+    assert status == 200 and len(json.loads(raw)["features"][0]["geometry"]["coordinates"]) == 2
+    # Tile (12,655,1583) includes part of the sample San Francisco grid.
+    status, mime, raw = fetch("/api/v1/tiles/12/655/1583.mvt")
+    assert status == 200 and mime == "application/vnd.mapbox-vector-tile" and raw[:1] == b"\x1a"
+    status, mime, raw = fetch("/api/v1/tiles/12/-1/1583.mvt")
+    assert status == 400 and "error" in json.loads(raw)
+    status, mime, raw = fetch("/api/v1/route?from=invalid,invalid&to=37.7850,-122.4070")
+    assert status == 400 and "error" in json.loads(raw)
+    assert fetch("/api/v1/health", "POST", b"")[0] == 405
+    assert fetch("/api/v1/match")[0] == 405
+    assert fetch("/unrecognized")[0] == 404
+    status, mime, raw = fetch("/")
+    assert status == 200 and mime == "text/html" and b"Rhumb" in raw
+    print("Native loopback listener: health, route, GPX, MVT, UI, and five error/method controls.")
+finally:
+    if p.poll() is None:
+        p.terminate()
+        try:
+            p.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
