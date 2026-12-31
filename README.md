@@ -180,9 +180,9 @@ TURN-BY-TURN INSTRUCTIONS:
 ./bin/rhumb info data/san_francisco_downtown.geojson
 ```
 
-### 4. HTTP dispatcher and web preview
+### 4. Local HTTP server and offline workbench
 
-Run `make build` followed by `bin/rhumb serve --port 8080` from the repository root. The V standard HTTP server binds to `127.0.0.1` only and dispatches health, routing, GPX matching, isochrone and vector tile endpoints through the native engine. The default data is a synthetic San Francisco grid; the preview uses a local server, not a standalone static deployment. The listener has bounded request bodies and timeouts and is intended for workstation use, not public production traffic.
+Run `make build` followed by `bin/rhumb serve --port 8080` from the repository root. The V standard HTTP server binds to `127.0.0.1` only and dispatches health, routing, GPX matching, directed network geometry, isochrone and vector tile endpoints through the native engine. The default data is a synthetic San Francisco grid; the preview uses a local server, not a standalone static deployment. Open `http://127.0.0.1:8080` in a browser: it renders the actual directed graph with no external map assets, offers all four native routing algorithms and accepts a GPX trace. A local equirectangular projection is for this small synthetic grid, not a full cartographic basemap. The graph preview limits exports to 5,000 edges and 100,000 geometry points. The listener has bounded request bodies and timeouts and is intended for workstation use, not public production traffic.
 
 ---
 
@@ -287,7 +287,7 @@ rhumb/
 │   ├── MAP_MATCHING_HMM.md
 │   └── SPATIAL_INDEXING.md
 ├── scripts/                   # Automated test runners and zero-dash character verifier
-├── web/                       # Dark-mode Leaflet interactive web dashboard
+├── web/                       # Offline native-engine routing workbench
 └── v.mod                      # V module metadata
 ```
 

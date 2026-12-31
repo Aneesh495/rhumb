@@ -14,7 +14,7 @@ with socket.socket() as listener:
     listener.bind(("127.0.0.1", 0))
     port = listener.getsockname()[1]
 base = f"http://127.0.0.1:{port}"
-p = subprocess.Popen([str(ROOT / "bin/rhumb"), "serve", "--host", "127.0.0.1", "--port", str(port)], cwd=ROOT,
+p = subprocess.Popen([str(ROOT / "bin/rhumb"), "serve", "--host", "127.0.0.1", "--port", str(port)], cwd=outside.name,
                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 try:
     for _ in range(60):

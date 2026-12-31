@@ -11,7 +11,7 @@ import tarfile
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-PATHS = ("src", "benches", "docs", "data", "web/index.html", "Makefile", "README.md", "v.mod", "scripts/test_native_http.py")
+PATHS = ("src", "benches", "docs", "data", "web/index.html", "Makefile", "README.md", "v.mod", "scripts/test_native_http.py", "scripts/test_native_browser.py")
 
 
 def git(*args):

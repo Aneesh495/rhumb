@@ -140,6 +140,10 @@ pub fn (s &HTTPServer) dispatch(req HTTPRequest) HTTPResponse {
 		return s.handle_health()
 	}
 
+	if req.path == '/api/v1/network' {
+		return s.handle_network()
+	}
+
 	if req.path == '/api/v1/route' {
 		return s.handle_route(req)
 	}
@@ -177,6 +181,47 @@ fn (s &HTTPServer) handle_health() HTTPResponse {
 		content_type: 'application/json'
 		body: body
 		is_binary: false
+	}
+}
+
+fn (s &HTTPServer) handle_network() HTTPResponse {
+	// This bounded preview exports real directed edges, not a synthetic client-side map.
+	if s.graph.edge_count() > 5000 {
+		return bad_request('network exceeds the local preview limit')
+	}
+	mut features := []formats.GeoJSONFeature{cap: s.graph.edge_count()}
+	mut total_points := 0
+	for edge in s.graph.edges {
+		if edge.geometry.len > 100000 - total_points {
+			return bad_request('network geometry exceeds the local preview limit')
+		}
+		total_points += edge.geometry.len
+		mut coordinates := [][]f64{cap: edge.geometry.len}
+		for pt in edge.geometry {
+			coordinates << [pt.lon, pt.lat]
+		}
+		features << formats.GeoJSONFeature{
+			feat_type: 'Feature'
+			geometry: formats.GeoJSONGeometry{
+				geom_type: 'LineString'
+				coordinates: coordinates
+			}
+			properties: {
+				'edge_id': edge.edge_id.str()
+				'source': edge.source.str()
+				'target': edge.target.str()
+				'name': edge.name
+			}
+		}
+	}
+	return HTTPResponse{
+		status_code: 200
+		status_text: 'OK'
+		content_type: 'application/json'
+		body: json2.encode(formats.GeoJSONFeatureCollection{
+			doc_type: 'FeatureCollection'
+			features: features
+		}, escape_unicode: true, time_as_unix: true)
 	}
 }
 
@@ -348,8 +393,9 @@ fn (s &HTTPServer) handle_tiles(path string) HTTPResponse {
 }
 
 fn (s &HTTPServer) handle_ui() HTTPResponse {
-	html_content := os.read_file('web/index.html') or {
-		'<html><body><h1>Rhumb Server Active</h1></body></html>'
+	html_path := os.join_path(os.dir(os.executable()), '..', 'web', 'index.html')
+	html_content := os.read_file(html_path) or {
+		return not_found('local web workbench is missing beside the source kit')
 	}
 	return HTTPResponse{
 		status_code: 200
