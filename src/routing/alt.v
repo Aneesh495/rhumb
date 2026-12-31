@@ -184,12 +184,7 @@ pub fn (alt &ALTRouter) query(g &graph.Graph, source u32, target u32, profile gr
 	for e_id in path_edges {
 		edge := g.edges[e_id]
 		total_dist_m += edge.length_m
-		for pt in edge.geometry {
-			if full_geom.len == 0
-				|| (full_geom[full_geom.len - 1].lat != pt.lat && full_geom[full_geom.len - 1].lon != pt.lon) {
-				full_geom << pt
-			}
-		}
+		append_route_geometry(mut full_geom, edge.geometry)
 	}
 
 	return RouteResult{
