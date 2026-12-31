@@ -209,7 +209,10 @@ fn simulate_shortcuts(v u32, adj_out [][]CHShortcut, adj_in [][]CHShortcut, cont
 				continue
 			}
 
-			target_cost := in_sc.weight_ms + out_sc.weight_ms
+			target_cost := graph.add_routing_cost(in_sc.weight_ms, out_sc.weight_ms)
+			if target_cost == graph.infinity_weight {
+				continue
+			}
 			if !witness_path_exists(u, w, v, target_cost, adj_out, contracted) {
 				count++
 			}
@@ -233,7 +236,10 @@ fn contract_node(v u32, mut adj_out [][]CHShortcut, mut adj_in [][]CHShortcut, c
 				continue
 			}
 
-			target_cost := in_sc.weight_ms + out_sc.weight_ms
+			target_cost := graph.add_routing_cost(in_sc.weight_ms, out_sc.weight_ms)
+			if target_cost == graph.infinity_weight {
+				continue
+			}
 			if !witness_path_exists(u, w, v, target_cost, adj_out, contracted) {
 				current_id := unsafe { *counter }
 				unsafe {
@@ -288,8 +294,8 @@ fn witness_path_exists(u u32, w u32, v u32, max_cost u32, adj_out [][]CHShortcut
 				continue
 			}
 
-			new_d := d + sc.weight_ms
-			if new_d <= max_cost {
+			new_d := graph.add_routing_cost(d, sc.weight_ms)
+			if new_d != graph.infinity_weight && new_d <= max_cost {
 				if nxt !in dist || new_d < dist[nxt] {
 					dist[nxt] = new_d
 					pq.decrease_key(nxt, new_d)

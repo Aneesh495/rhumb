@@ -14,6 +14,17 @@ pub fn astar_heuristic_ms(c1 core.Coord, c2 core.Coord) u32 {
 	return u32(sec * 1000.0)
 }
 
+// Convert the signed reduced-cost priority without modular narrowing.
+fn bounded_priority(value i64) u32 {
+	if value <= 0 {
+		return 0
+	}
+	if value >= i64(graph.infinity_weight) {
+		return graph.infinity_weight
+	}
+	return u32(value)
+}
+
 // astar_shortest_path calculates the goal-directed optimal route from source to target using A* search.
 pub fn astar_shortest_path(g &graph.Graph, source u32, target u32, profile graph.VehicleProfile) ?RouteResult {
 	if int(source) >= g.node_count() || int(target) >= g.node_count() {
@@ -62,7 +73,7 @@ pub fn astar_shortest_path(g &graph.Graph, source u32, target u32, profile graph
 			}
 
 			v := edge.target
-			tentative_g := u_g + cost
+			tentative_g := graph.add_routing_cost(u_g, cost)
 
 			if tentative_g < g_score[v] {
 				g_score[v] = tentative_g
@@ -70,7 +81,7 @@ pub fn astar_shortest_path(g &graph.Graph, source u32, target u32, profile graph
 				parent_node[v] = u
 
 				h := astar_heuristic_ms(g.nodes[v].coord, target_coord)
-				f_score := tentative_g + h
+				f_score := graph.add_routing_cost(tentative_g, h)
 				open_set.decrease_key(v, f_score)
 			}
 		}
@@ -171,7 +182,7 @@ pub fn bidirectional_astar(g &graph.Graph, source u32, target u32, profile graph
 		top_f := pq_f.heap[0].priority
 		top_b := pq_b.heap[0].priority
 
-		if top_f + top_b >= mu {
+		if graph.add_routing_cost(top_f, top_b) >= mu {
 			break
 		}
 
@@ -187,7 +198,7 @@ pub fn bidirectional_astar(g &graph.Graph, source u32, target u32, profile graph
 				}
 
 				v := edge.target
-				tentative_g := u_g + cost
+				tentative_g := graph.add_routing_cost(u_g, cost)
 
 				if tentative_g < g_f[v] {
 					g_f[v] = tentative_g
@@ -195,12 +206,12 @@ pub fn bidirectional_astar(g &graph.Graph, source u32, target u32, profile graph
 					parent_f_node[v] = u
 
 					val := i64(tentative_g) + p_f[v]
-					key := if val > 0 { u32(val) } else { u32(0) }
+					key := bounded_priority(val)
 					pq_f.decrease_key(v, key)
 				}
 
 				if g_b[v] != graph.infinity_weight {
-					total := g_f[v] + g_b[v]
+					total := graph.add_routing_cost(g_f[v], g_b[v])
 					if total < mu {
 						mu = total
 						meeting_node = v
@@ -219,7 +230,7 @@ pub fn bidirectional_astar(g &graph.Graph, source u32, target u32, profile graph
 				}
 
 				u := edge.source
-				tentative_g := v_g + cost
+				tentative_g := graph.add_routing_cost(v_g, cost)
 
 				if tentative_g < g_b[u] {
 					g_b[u] = tentative_g
@@ -227,12 +238,12 @@ pub fn bidirectional_astar(g &graph.Graph, source u32, target u32, profile graph
 					parent_b_node[u] = v
 
 					val := i64(tentative_g) - p_f[u]
-					key := if val > 0 { u32(val) } else { u32(0) }
+					key := bounded_priority(val)
 					pq_b.decrease_key(u, key)
 				}
 
 				if g_f[u] != graph.infinity_weight {
-					total := g_f[u] + g_b[u]
+					total := graph.add_routing_cost(g_f[u], g_b[u])
 					if total < mu {
 						mu = total
 						meeting_node = u

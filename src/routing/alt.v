@@ -145,7 +145,7 @@ pub fn (alt &ALTRouter) query(g &graph.Graph, source u32, target u32, profile gr
 			}
 
 			v := edge.target
-			tentative_g := u_g + cost
+			tentative_g := graph.add_routing_cost(u_g, cost)
 
 			if tentative_g < g_score[v] {
 				g_score[v] = tentative_g
@@ -153,7 +153,7 @@ pub fn (alt &ALTRouter) query(g &graph.Graph, source u32, target u32, profile gr
 				parent_node[v] = u
 
 				h := alt.heuristic_ms(v, target)
-				f_score := tentative_g + h
+				f_score := graph.add_routing_cost(tentative_g, h)
 				open_set.decrease_key(v, f_score)
 			}
 		}
@@ -219,7 +219,7 @@ fn run_dijkstra_from(g &graph.Graph, root u32, profile graph.VehicleProfile) []u
 				continue
 			}
 			v := edge.target
-			new_dist := u_dist + cost
+			new_dist := graph.add_routing_cost(u_dist, cost)
 			if new_dist < dist[v] {
 				dist[v] = new_dist
 				pq.decrease_key(v, new_dist)
@@ -252,7 +252,7 @@ fn run_dijkstra_to(g &graph.Graph, root u32, profile graph.VehicleProfile) []u32
 				continue
 			}
 			u := edge.source
-			new_dist := v_dist + cost
+			new_dist := graph.add_routing_cost(v_dist, cost)
 			if new_dist < dist[u] {
 				dist[u] = new_dist
 				pq.decrease_key(u, new_dist)

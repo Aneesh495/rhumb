@@ -63,7 +63,7 @@ pub fn dijkstra_shortest_path(g &graph.Graph, source u32, target u32, profile gr
 			}
 
 			v := edge.target
-			new_dist := u_dist + cost
+			new_dist := graph.add_routing_cost(u_dist, cost)
 			if new_dist < dist[v] {
 				dist[v] = new_dist
 				parent_edge[v] = e_id
@@ -158,7 +158,7 @@ pub fn bidirectional_dijkstra(g &graph.Graph, source u32, target u32, profile gr
 		// Stop condition: smallest forward plus backward key >= current best mu
 		top_f := pq_f.heap[0].priority
 		top_b := pq_b.heap[0].priority
-		if top_f + top_b >= mu {
+		if graph.add_routing_cost(top_f, top_b) >= mu {
 			break
 		}
 
@@ -174,7 +174,7 @@ pub fn bidirectional_dijkstra(g &graph.Graph, source u32, target u32, profile gr
 					continue
 				}
 				v := edge.target
-				new_dist := u_dist + cost
+				new_dist := graph.add_routing_cost(u_dist, cost)
 				if new_dist < dist_f[v] {
 					dist_f[v] = new_dist
 					parent_f_edge[v] = e_id
@@ -183,7 +183,7 @@ pub fn bidirectional_dijkstra(g &graph.Graph, source u32, target u32, profile gr
 				}
 				// Check meeting condition
 				if visited_b[v] || dist_b[v] != graph.infinity_weight {
-					total := dist_f[v] + dist_b[v]
+					total := graph.add_routing_cost(dist_f[v], dist_b[v])
 					if total < mu {
 						mu = total
 						meeting_node = v
@@ -202,7 +202,7 @@ pub fn bidirectional_dijkstra(g &graph.Graph, source u32, target u32, profile gr
 					continue
 				}
 				u := edge.source
-				new_dist := v_dist + cost
+				new_dist := graph.add_routing_cost(v_dist, cost)
 				if new_dist < dist_b[u] {
 					dist_b[u] = new_dist
 					parent_b_edge[u] = e_id
@@ -211,7 +211,7 @@ pub fn bidirectional_dijkstra(g &graph.Graph, source u32, target u32, profile gr
 				}
 				// Check meeting condition
 				if visited_f[u] || dist_f[u] != graph.infinity_weight {
-					total := dist_f[u] + dist_b[u]
+					total := graph.add_routing_cost(dist_f[u], dist_b[u])
 					if total < mu {
 						mu = total
 						meeting_node = u

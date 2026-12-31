@@ -99,3 +99,14 @@ pub:
 	to_edge     u32
 	restriction TurnRestrictionType
 }
+
+// add_routing_cost adds nonnegative edge/path costs in the finite u32 domain.
+// The all-ones value is reserved for unreachable or unrepresentable costs.
+@[inline]
+pub fn add_routing_cost(a u32, b u32) u32 {
+	sum := u64(a) + u64(b)
+	if sum >= u64(infinity_weight) {
+		return infinity_weight
+	}
+	return u32(sum)
+}
