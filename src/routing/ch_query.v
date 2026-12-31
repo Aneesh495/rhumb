@@ -67,7 +67,7 @@ pub fn ch_query(ch &ContractedGraph, source u32, target u32, g &graph.Graph) ?Ro
 				for i in start_idx .. end_idx {
 					sc := ch.upward_fwd_edges[i]
 					v := sc.target
-					new_dist := u_dist + sc.weight_ms
+					new_dist := graph.add_routing_cost(u_dist, sc.weight_ms)
 					if new_dist < dist_f[v] {
 						dist_f[v] = new_dist
 						parent_f_sc[v] = sc
@@ -76,7 +76,7 @@ pub fn ch_query(ch &ContractedGraph, source u32, target u32, g &graph.Graph) ?Ro
 					}
 
 					if dist_b[v] != graph.infinity_weight {
-						total := dist_f[v] + dist_b[v]
+						total := graph.add_routing_cost(dist_f[v], dist_b[v])
 						if total < mu {
 							mu = total
 							meeting_node = v
@@ -94,7 +94,7 @@ pub fn ch_query(ch &ContractedGraph, source u32, target u32, g &graph.Graph) ?Ro
 				for i in start_idx .. end_idx {
 					sc := ch.upward_bwd_edges[i]
 					u := sc.source
-					new_dist := v_dist + sc.weight_ms
+					new_dist := graph.add_routing_cost(v_dist, sc.weight_ms)
 					if new_dist < dist_b[u] {
 						dist_b[u] = new_dist
 						parent_b_sc[u] = sc
@@ -103,7 +103,7 @@ pub fn ch_query(ch &ContractedGraph, source u32, target u32, g &graph.Graph) ?Ro
 					}
 
 					if dist_f[u] != graph.infinity_weight {
-						total := dist_f[u] + dist_b[u]
+						total := graph.add_routing_cost(dist_f[u], dist_b[u])
 						if total < mu {
 							mu = total
 							meeting_node = u

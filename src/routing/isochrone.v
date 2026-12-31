@@ -53,7 +53,7 @@ pub fn compute_isochrones(g &graph.Graph, center_node u32, duration_buckets []u3
 			}
 
 			v := edge.target
-			new_dist := u_dist + cost
+			new_dist := graph.add_routing_cost(u_dist, cost)
 			if new_dist <= max_duration && new_dist < dist[v] {
 				dist[v] = new_dist
 				pq.decrease_key(v, new_dist)
@@ -69,7 +69,7 @@ pub fn compute_isochrones(g &graph.Graph, center_node u32, duration_buckets []u3
 		mut bucket_coords := []core.Coord{}
 
 		for u in 0 .. num_nodes {
-			if dist[u] <= threshold {
+			if dist[u] != graph.infinity_weight && dist[u] <= threshold {
 				bucket_nodes << u32(u)
 				bucket_coords << g.nodes[u].coord
 			}
