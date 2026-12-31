@@ -92,3 +92,12 @@ fn test_ch_does_not_wrap_path_cost() {
 		assert !res.found
 	}
 }
+
+fn test_isochrones_exclude_unrepresentable_and_unreachable_nodes() {
+	g := long_cost_fixture(false)
+	car := graph.car_profile()
+	result := compute_isochrones(&g, 0, [u32(4000000000), graph.infinity_weight], car)
+	for bucket in result.buckets {
+		assert bucket.reachable_nodes == [u32(0), u32(1)]
+	}
+}
