@@ -34,6 +34,13 @@ fn (m &MapMatcher) temporal_gap(previous f64, current f64) bool {
 
 // match_trajectory aligns an ordered sequence of raw GPS fixes to the underlying road network graph.
 pub fn (m &MapMatcher) match_trajectory(g &graph.Graph, trajectory []GPSPoint, profile graph.VehicleProfile) ?MatchResult {
+	mut distances := TransitionDistanceCache{}
+	return m.match_trajectory_with_cache(g, trajectory, profile, mut distances)
+}
+
+// The cache belongs to one graph/profile invocation; it is never shared
+// across separate public match requests.
+fn (m &MapMatcher) match_trajectory_with_cache(g &graph.Graph, trajectory []GPSPoint, profile graph.VehicleProfile, mut distances TransitionDistanceCache) ?MatchResult {
 	if trajectory.len == 0 {
 		return none
 	}
@@ -144,7 +151,7 @@ pub fn (m &MapMatcher) match_trajectory(g &graph.Graph, trajectory []GPSPoint, p
 				}
 
 				prev_cand := prev_candidates[i]
-				network_dist := m.compute_network_distance(g, prev_cand, curr_cand, profile) or {
+				network_dist := m.compute_network_distance_cached(g, prev_cand, curr_cand, profile, mut distances) or {
 					continue
 				}
 
@@ -334,7 +341,53 @@ fn (m &MapMatcher) find_candidates_with_radius(g &graph.Graph, pt GPSPoint, radi
 
 // compute_network_distance returns the length of a feasible transition on
 // stored directed arcs, using the existing profile-cost route when needed.
+struct CachedLinkDistance {
+	reachable bool
+	distance_m f64
+}
+
+const transition_cache_limit = 4096
+
+struct TransitionDistanceCache {
+	enabled bool = true
+mut:
+	links map[u64]CachedLinkDistance
+	route_queries int
+	cache_hits int
+}
+
+// Ordered endpoints, not projection fractions, determine the middle route
+// for the fixed graph and profile. Cache failed searches as well.
+fn (mut cache TransitionDistanceCache) link_distance(g &graph.Graph, from u32, to u32, profile graph.VehicleProfile) ?f64 {
+	key := (u64(from) << 32) | u64(to)
+	if cache.enabled && key in cache.links {
+		cache.cache_hits++
+		entry := cache.links[key]
+		if entry.reachable {
+			return entry.distance_m
+		}
+		return none
+	}
+	cache.route_queries++
+	res := routing.dijkstra_shortest_path(g, from, to, profile) or {
+		if cache.enabled && cache.links.len < transition_cache_limit {
+			cache.links[key] = CachedLinkDistance{}
+		}
+		return none
+	}
+	if cache.enabled && cache.links.len < transition_cache_limit {
+		cache.links[key] = CachedLinkDistance{reachable: true, distance_m: res.distance_m}
+	}
+	return res.distance_m
+}
+
+// Direct, uncached reference entry used by the native oracle.
 fn (m &MapMatcher) compute_network_distance(g &graph.Graph, c1 MatchCandidate, c2 MatchCandidate, profile graph.VehicleProfile) ?f64 {
+	mut cache := TransitionDistanceCache{enabled: false}
+	return m.compute_network_distance_cached(g, c1, c2, profile, mut cache)
+}
+
+fn (m &MapMatcher) compute_network_distance_cached(g &graph.Graph, c1 MatchCandidate, c2 MatchCandidate, profile graph.VehicleProfile, mut cache TransitionDistanceCache) ?f64 {
 	// If candidates lie on the exact same edge
 	if c1.edge_id == c2.edge_id {
 		edge := g.edges[c1.edge_id]
@@ -356,8 +409,6 @@ fn (m &MapMatcher) compute_network_distance(g &graph.Graph, c1 MatchCandidate, c
 		return dist_on_edge1 + dist_on_edge2
 	}
 
-	res := routing.dijkstra_shortest_path(g, edge1.target, edge2.source, profile) or {
-		return none
-	}
-	return dist_on_edge1 + res.distance_m + dist_on_edge2
+	middle := cache.link_distance(g, edge1.target, edge2.source, profile) or { return none }
+	return dist_on_edge1 + middle + dist_on_edge2
 }

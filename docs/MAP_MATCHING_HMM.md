@@ -122,3 +122,25 @@ The native fixtures cover parallel road candidates at temporal thresholds,
 equal and absent times, missing fixes, one-point traces, duplicate-projection
 ties, disconnected layers, infeasible backward arcs, reachable cycles, and
 mixed layers with one unreachable candidate. All coordinates are synthetic.
+
+### Per-trace directed link reuse
+
+A transition between different projected arcs decomposes into the distance
+from the first projection to its arc target, the profile-cost route between
+ordered endpoint nodes, and the distance from the second arc source to its
+projection. For a fixed graph and profile the middle link is independent of
+the projection fractions. The matcher keeps a request-local cache keyed by
+ordered node pair, including unreachable links. It admits at most 4,096
+entries; after saturation new links are searched normally. Direct forward
+same-arc and adjacent-node transitions require no graph search. No cache
+survives a separate match request or profile change.
+
+Cache keys are directional and do not change the chosen route or the
+probability recurrence. The reference test checks 10,752 projected
+transitions across 64 tiny graph subsets against a separate Floyd-Warshall
+oracle with uniform traversal speed. Additional fixtures compare exhaustive
+three-state paths against the native trellis, and compare a cache-enabled
+full trace against the uncached implementation. A repeated-link fixture
+checks 256 actual router invocations without reuse versus two with reuse;
+a no-reuse fixture checks twelve invocations on both paths. These are
+operation counts, not runtime throughput or reconstructed road geometry.
