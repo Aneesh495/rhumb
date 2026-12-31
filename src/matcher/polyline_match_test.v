@@ -150,3 +150,73 @@ fn test_duplicate_projection_ties_choose_lower_edge_id() {
 	assert res.segment_starts == [0]
 	assert res.matched_edges == [u32(0)]
 }
+
+
+fn test_short_gap_between_disconnected_roads_starts_new_segment() {
+	mut b := graph.new_graph_builder()
+	a := core.Coord{lat: 0.0, lon: 1.0}
+	z := core.Coord{lat: 0.0, lon: 1.001}
+	c := core.Coord{lat: 0.002, lon: 1.0}
+	d := core.Coord{lat: 0.002, lon: 1.001}
+	u := b.add_node(1, a, 0)
+	v := b.add_node(2, z, 0)
+	w := b.add_node(3, c, 0)
+	x := b.add_node(4, d, 0)
+	b.add_edge(u, v, 111.0, 30.0, .residential, graph.access_car, .forward_only,
+		.asphalt, 'lower', []core.Coord{})
+	b.add_edge(w, x, 111.0, 30.0, .residential, graph.access_car, .forward_only,
+		.asphalt, 'upper', []core.Coord{})
+	g := b.build()
+	m := new_map_matcher()
+	pts := [
+		GPSPoint{coord: core.Coord{lat: 0.0, lon: 1.0002}, timestamp_sec: 1000.0},
+		GPSPoint{coord: core.Coord{lat: 0.002, lon: 1.0008}, timestamp_sec: 1001.0},
+	]
+	res := m.match_trajectory(&g, pts, graph.car_profile()) or { panic('disconnected match missing') }
+	assert res.matched_points[0].edge_id == 0
+	assert res.matched_points[1].edge_id == 1
+	assert res.segment_starts == [0, 1]
+}
+
+fn test_infeasible_backward_oneway_does_not_join_samples() {
+	mut b := graph.new_graph_builder()
+	a := core.Coord{lat: 0.0, lon: 1.0}
+	z := core.Coord{lat: 0.0, lon: 1.001}
+	u := b.add_node(1, a, 0)
+	v := b.add_node(2, z, 0)
+	b.add_edge(u, v, 111.0, 30.0, .residential, graph.access_car, .forward_only,
+		.asphalt, 'one way', []core.Coord{})
+	g := b.build()
+	m := new_map_matcher()
+	pts := [
+		GPSPoint{coord: core.Coord{lat: 0.0, lon: 1.0008}, timestamp_sec: 1000.0},
+		GPSPoint{coord: core.Coord{lat: 0.0, lon: 1.0002}, timestamp_sec: 1001.0},
+	]
+	res := m.match_trajectory(&g, pts, graph.car_profile()) or { panic('reverse match missing') }
+	assert res.matched_points[0].edge_id == 0
+	assert res.matched_points[1].edge_id == 0
+	assert res.segment_starts == [0, 1]
+}
+
+fn test_bidirectional_metadata_does_not_invent_reverse_arc() {
+	mut b := graph.new_graph_builder()
+	a := core.Coord{lat: 0.0, lon: 1.0}
+	z := core.Coord{lat: 0.0, lon: 1.001}
+	u := b.add_node(1, a, 0)
+	v := b.add_node(2, z, 0)
+	b.add_edge(u, v, 111.0, 30.0, .residential, graph.access_car, .bidirectional,
+		.asphalt, 'single stored arc', []core.Coord{})
+	g := b.build()
+	m := new_map_matcher()
+	pts := [GPSPoint{coord: core.Coord{lat: 0.0, lon: 1.0008}},
+		GPSPoint{coord: core.Coord{lat: 0.0, lon: 1.0002}}]
+	res := m.match_trajectory(&g, pts, graph.car_profile()) or { panic('match missing') }
+	assert res.segment_starts == [0, 1]
+	// The same metadata with an actual reverse arc admits the reverse trace.
+	b.add_edge(v, u, 111.0, 30.0, .residential, graph.access_car, .bidirectional,
+		.asphalt, 'stored reverse arc', []core.Coord{})
+	both := b.build()
+	joined := m.match_trajectory(&both, pts, graph.car_profile()) or { panic('match missing') }
+	assert joined.segment_starts == [0]
+	assert joined.matched_edges == [u32(1)]
+}
