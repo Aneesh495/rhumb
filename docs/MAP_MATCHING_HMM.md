@@ -2,7 +2,7 @@
 
 Map-matching is the process of aligning a noisy, discretely sampled sequence of GPS coordinates onto a digital road network graph. Sensor multipath errors, urban canyon effects, and GPS jitter frequently place recorded coordinates dozens of meters away from the true road centerlines.
 
-Rhumb implements the probabilistic Hidden Markov Model framework introduced by Paul Newson and John Krumm (ACM SIGSPATIAL 2009), optimized for high-throughput Viterbi trellis decoding.
+Rhumb implements the probabilistic Hidden Markov Model framework introduced by Paul Newson and John Krumm (ACM SIGSPATIAL 2009), using native log-space Viterbi trellis decoding.
 
 ---
 
@@ -59,9 +59,9 @@ The discrepancy `Delta d = |d_route - d_euclid|` is modeled using an exponential
 In log-space:
 `ln p(s_t | s_{t-1}) = -ln(beta) - (|d_route - d_euclid| / beta)`
 
-### Transition Penalties
-- If two candidates lie on the same directed edge, `d_route` is calculated directly from their along-track fractions `(frac_t - frac_{t-1}) * length_m`.
-- Moving backward against a oneway street is heavily penalized: `d_route = 100,000 m`.
+### Feasible Transitions
+- If two candidates lie on the same directed edge and their along-track fractions are nondecreasing, `d_route` is calculated directly from their fractions `(frac_t - frac_{t-1}) * length_m`.
+- Moving backward on a directed edge requires a real route from its target back to its source, with the two partial-edge lengths. Two-way road import creates two oriented arcs; each candidate still follows its stored orientation. A direction flag alone does not synthesize a reverse arc.
 - If two candidates are geographically disconnected in the road graph, `ln p(s_t | s_{t-1}) = -infinity`.
 
 ---
@@ -84,7 +84,7 @@ The optimal state sequence `S* = argmax_S L(S | Z)` is computed using the Viterb
    `best_final = argmax_j V(T - 1, j)`
 
 4. **Backtracking:**
-   Trace `backtrack[t][current_state]` from `t = T - 1` back to `t = 0` to yield the globally optimal sequence of snapped road projections.
+   Trace `backtrack[t][current_state]` from `t = T - 1` back to `t = 0` to yield the maximum-scoring sequence within each connected decoded segment.
 
 ---
 
@@ -94,7 +94,7 @@ In real-world tracking datasets, vehicles pass through tunnels, experience GPS d
 
 Rhumb provides gap-resilient recovery:
 - If observation `t` has zero road candidates within the search radius, the trellis treats step `t` as a discontinuity, resetting state expansion at step `t + 1`.
-- When backtracking discovers a disconnected segment, the algorithm bridges the gap by retaining the raw GPS coordinate without injecting spurious long-distance jumps across the globe.
+- An unmatched observation retains its raw coordinate; a layer without reachable predecessors begins another decoded segment. Neither establishes a continuous road route.
 - Average match confidence is reported as the normalized mean of individual candidate emission confidences.
 
 
@@ -116,10 +116,9 @@ The existing flat geometry and total distance remain a projection-sample
 polyline and sum of geodesic chords (including original unmatched fixes),
 not a continuous road path or a network-distance measurement. Segment
 indices can be used to avoid joining observations across known gaps.
-Directed reachability of transitions is a separate concern from temporal
-segmentation.
+A layer with no reachable predecessor also starts a new segment. Unreachable candidates in a layer with at least one valid predecessor remain excluded; they do not receive a separate emission-only restart. The network distance is the length of the path selected by the existing vehicle-profile cost router, not a pure geometric shortest-path distance.
 
-The native fixture tests parallel road candidates at exactly the threshold,
-beyond it, equal and absent times, missing first/intermediate/trailing
-observations, one-point traces and duplicate-projection ties. All coordinates
-are synthetic.
+The native fixtures cover parallel road candidates at temporal thresholds,
+equal and absent times, missing fixes, one-point traces, duplicate-projection
+ties, disconnected layers, infeasible backward arcs, reachable cycles, and
+mixed layers with one unreachable candidate. All coordinates are synthetic.

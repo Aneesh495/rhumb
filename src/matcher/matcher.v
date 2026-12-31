@@ -132,6 +132,7 @@ pub fn (m &MapMatcher) match_trajectory(g &graph.Graph, trajectory []GPSPoint, p
 
 		euclidean_dist := core.haversine_distance_m(trajectory[t - 1].coord, trajectory[t].coord)
 
+		mut any_reachable := false
 		for j in 0 .. curr_candidates.len {
 			curr_cand := curr_candidates[j]
 			mut max_prob := -math.max_f64
@@ -143,7 +144,9 @@ pub fn (m &MapMatcher) match_trajectory(g &graph.Graph, trajectory []GPSPoint, p
 				}
 
 				prev_cand := prev_candidates[i]
-				network_dist := m.compute_network_distance(g, prev_cand, curr_cand, profile)
+				network_dist := m.compute_network_distance(g, prev_cand, curr_cand, profile) or {
+					continue
+				}
 
 				trans_log_p := transition_log_probability(euclidean_dist, network_dist, m.beta)
 				total_p := trellis[t - 1][i] + trans_log_p + curr_cand.emission_log_prob
@@ -158,9 +161,16 @@ pub fn (m &MapMatcher) match_trajectory(g &graph.Graph, trajectory []GPSPoint, p
 			if best_prev != -1 {
 				trellis[t][j] = max_prob
 				backtrack[t][j] = best_prev
-			} else {
-				// Fallback to pure emission probability
-				trellis[t][j] = curr_cand.emission_log_prob
+				any_reachable = true
+			}
+		}
+		// If no candidate in this layer can be reached from the previous
+		// segment, restart the whole layer. Never give an unreachable
+		// candidate an independent emission score inside a connected layer.
+		if !any_reachable {
+			reset[t] = true
+			for j in 0 .. curr_candidates.len {
+				trellis[t][j] = curr_candidates[j].emission_log_prob
 			}
 		}
 	}
@@ -322,22 +332,20 @@ fn (m &MapMatcher) find_candidates_with_radius(g &graph.Graph, pt GPSPoint, radi
 	return results
 }
 
-// compute_network_distance evaluates network travel distance between two candidate projections.
-fn (m &MapMatcher) compute_network_distance(g &graph.Graph, c1 MatchCandidate, c2 MatchCandidate, profile graph.VehicleProfile) f64 {
+// compute_network_distance returns the length of a feasible transition on
+// stored directed arcs, using the existing profile-cost route when needed.
+fn (m &MapMatcher) compute_network_distance(g &graph.Graph, c1 MatchCandidate, c2 MatchCandidate, profile graph.VehicleProfile) ?f64 {
 	// If candidates lie on the exact same edge
 	if c1.edge_id == c2.edge_id {
 		edge := g.edges[c1.edge_id]
 		if c2.fraction >= c1.fraction {
 			return (c2.fraction - c1.fraction) * edge.length_m
 		}
-		// Moving backward on a oneway edge is penalized
-		if edge.oneway == graph.OnewayFlag.forward_only {
-			return 100000.0 // Heavy penalty
-		}
-		return (c1.fraction - c2.fraction) * edge.length_m
+		// A backward move on a directed edge must actually travel around a
+		// reachable cycle from its target to its source.
 	}
 
-	// Between different edges: route from target of edge1 to source of edge2
+	// Route from the prior arc's target to the next arc's source.
 	edge1 := g.edges[c1.edge_id]
 	edge2 := g.edges[c2.edge_id]
 
@@ -349,7 +357,7 @@ fn (m &MapMatcher) compute_network_distance(g &graph.Graph, c1 MatchCandidate, c
 	}
 
 	res := routing.dijkstra_shortest_path(g, edge1.target, edge2.source, profile) or {
-		return 50000.0 // Disconnected fallback penalty
+		return none
 	}
 	return dist_on_edge1 + res.distance_m + dist_on_edge2
 }

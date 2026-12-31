@@ -37,7 +37,7 @@ pub mut:
 	matched_points     []MatchedPoint
 	matched_edges      []u32
 	matched_geometry   []core.Coord
-	segment_starts     []int // indices of first matched sample in each temporal segment
+	segment_starts     []int // indices of first matched sample in each decoded segment
 	total_distance_m   f64
 	average_confidence f64
 }
