@@ -67,6 +67,25 @@ try:
     data = b'<gpx><trk><trkseg>\n<trkpt lat="37.7850" lon="-122.4140"></trkpt>\n<trkpt lat="37.7850" lon="-122.4130"></trkpt>\n</trkseg></trk></gpx>'
     status, mime, raw = fetch("/api/v1/match", "POST", data)
     assert status == 200 and len(json.loads(raw)["features"][0]["geometry"]["coordinates"]) == 2
+    segmented = "<gpx><trk><trkseg><trkpt lat=\"37.7850\" lon=\"-122.4140\"><time>1970-01-01T00:00:00Z</time></trkpt><trkpt lat=\"37.7850\" lon=\"-122.4130\"><time>1970-01-01T00:00:10Z</time></trkpt></trkseg><trkseg><trkpt lat=\"37.7850\" lon=\"-122.4120\"><time>1970-01-01T00:00:20Z</time></trkpt><trkpt lat=\"37.7850\" lon=\"-122.4130\"><time>1970-01-01T00:02:31Z</time></trkpt><trkpt lat=\"0\" lon=\"0\"/><trkpt lat=\"37.7850\" lon=\"-122.4140\"/></trkseg></trk></gpx>".encode()
+    status, mime, raw = fetch("/api/v1/match", "POST", segmented)
+    assert status == 200 and mime == "application/json"
+    matched = json.loads(raw)
+    assert matched["summary"]["input_samples"] == 6
+    assert matched["summary"]["matched_samples"] == 5
+    assert matched["summary"]["unmatched_indices"] == [4]
+    assert matched["summary"]["segment_count"] == 4
+    assert [(int(f["properties"]["sample_start"]), int(f["properties"]["sample_end_exclusive"])) for f in matched["features"]] == [(0, 2), (2, 3), (3, 4), (5, 6)]
+    assert all("duration_s" not in f["properties"] and "duration_ms" not in f["properties"] for f in matched["features"])
+    trace_path = pathlib.Path(outside.name) / "trace.gpx"
+    output_path = pathlib.Path(outside.name) / "matched.geojson"
+    trace_path.write_bytes(segmented)
+    subprocess.run([str(ROOT / "bin/rhumb"), "match", "--gpx", str(trace_path), "--output", str(output_path)],
+                   cwd=outside.name, check=True, capture_output=True, timeout=10)
+    assert matched == json.loads(output_path.read_text()), "HTTP and CLI matching receipts differ"
+    for broken in [b'<gpx><trk><trkseg><trkpt lat="91" lon="0"/></trkseg></trk></gpx>',
+                   b'<gpx><trk><trkseg><trkpt lat="0" lon="0"><time>invalid</time></trkpt></trkseg></trk></gpx>']:
+        assert fetch("/api/v1/match", "POST", broken)[0] == 400
     # Tile (12,655,1583) includes part of the sample San Francisco grid.
     status, mime, raw = fetch("/api/v1/tiles/12/655/1583.mvt")
     assert status == 200 and mime == "application/vnd.mapbox-vector-tile" and raw[:1] == b"\x1a"

@@ -234,6 +234,47 @@ class TestRhumbClient(unittest.TestCase):
         self.assertEqual(result.matched_points, [])
         self.assertIsNone(result.average_confidence)
 
+
+    @patch("urllib.request.urlopen")
+    def test_segmented_match_exposes_real_ranges_and_unmatched_samples(self, open_url):
+        response = open_url.return_value.__enter__.return_value
+        def feature(index, start, end, positions, distance):
+            return {"type": "Feature", "geometry": {"type": "LineString", "coordinates": positions},
+                    "properties": {"segment_index": str(index), "sample_start": str(start),
+                                   "sample_end_exclusive": str(end), "geometry_points": str(end-start),
+                                   "distance_m": str(distance), "distance_kind": "selected_network_transitions",
+                                   "geometry_kind": "projected_samples"}}
+        payload = {"type": "FeatureCollection", "summary": {
+            "input_samples": 4, "matched_samples": 3, "unmatched_indices": [2],
+            "segment_count": 2, "network_distance_m": 110.04, "average_confidence": 0.75},
+            "features": [feature(0, 0, 2, [[0, 0], [0, 0.001]], 110.0),
+                         feature(1, 3, 4, [[1, 1], [1, 1]], 0)]}
+        response.read.return_value = json.dumps(payload).encode()
+        points = [(0, 0), (0.001, 0), (5, 5), (1, 1)]
+        result = self.client.match(points)
+        self.assertEqual(result.input_samples, 4)
+        self.assertEqual(result.matched_samples, 3)
+        self.assertEqual(result.unmatched_indices, [2])
+        self.assertEqual(result.distance_kind, "selected_network_transitions")
+        self.assertEqual(result.total_distance_m, 110.04)
+        self.assertEqual(result.average_confidence, 0.75)
+        self.assertEqual(result.matched_geometry, [])
+        self.assertEqual([(s.sample_start, s.sample_end_exclusive, len(s.geometry)) for s in result.segments],
+                         [(0, 2, 2), (3, 4, 1)])
+        import copy
+        for key, value in (("input_samples", 5), ("segment_count", 1),
+                           ("unmatched_indices", [1]), ("network_distance_m", -1)):
+            broken = copy.deepcopy(payload)
+            broken["summary"][key] = value
+            response.read.return_value = json.dumps(broken).encode()
+            with self.subTest(key=key), self.assertRaises(RhumbError):
+                self.client.match(points)
+        broken = copy.deepcopy(payload)
+        broken["features"][1]["properties"]["sample_start"] = "1"
+        response.read.return_value = json.dumps(broken).encode()
+        with self.assertRaises(RhumbError):
+            self.client.match(points)
+
     @patch("urllib.request.urlopen")
     def test_match_rejects_invalid_distance_and_confidence(self, open_url):
         response = open_url.return_value.__enter__.return_value
