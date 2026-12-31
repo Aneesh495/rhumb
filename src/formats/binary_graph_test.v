@@ -38,3 +38,70 @@ fn test_binary_graph_roundtrip() {
 	assert loaded.edges[0].length_m == 550.0
 	assert loaded.edges[1].length_m == 600.0
 }
+
+fn write_graph_fixture(path string, bytes []u8) {
+	mut f := os.create(path) or { panic('cannot create graph fixture') }
+	f.write(bytes) or { panic('cannot write graph fixture') }
+	f.close()
+}
+
+fn binary_fixture_rejected(path string, bytes []u8) bool {
+	write_graph_fixture(path, bytes)
+	if _ := load_graph_binary(path) {
+		return false
+	}
+	return true
+}
+
+fn test_binary_graph_rejects_invalid_topology_and_trailing_bytes() {
+	mut builder := graph.new_graph_builder()
+	a := builder.add_node(1, core.Coord{lat: 1.0, lon: 1.0}, 0.0)
+	b := builder.add_node(2, core.Coord{lat: 1.0, lon: 1.001}, 0.0)
+	builder.add_edge(a, b, 100.0, 30.0, graph.HighwayClass.primary, graph.access_car,
+		graph.OnewayFlag.forward_only, graph.SurfaceType.asphalt, 'x', []core.Coord{})
+	g := builder.build()
+	path := os.join_path(os.temp_dir(), 'rhumb-corruption-${os.getpid()}.rhumb')
+	defer {
+		os.rm(path) or {}
+	}
+	save_graph_binary(&g, path) or { panic('cannot save fixture') }
+	raw := os.read_bytes(path) or { panic('cannot read fixture') }
+	header := binary_magic.len + 8
+	edge := header + 2 * 32
+	csr := edge + 34 + 1 + 2 * 16
+	assert raw.len == csr + 28
+	offsets := [header, edge, edge + 4, edge + 8, edge + 24,
+		csr, csr + 4, csr + 12, csr + 16, csr + 24]
+	values := [u8(1), 1, 2, 2, 255, 1, 0, 1, 1, 1]
+	labels := ['node id', 'edge id', 'edge source', 'edge target', 'road enum',
+		'forward offset start', 'forward wrong owner', 'reverse offset start', 'reverse wrong owner', 'reverse permutation']
+	mut accepted := []string{}
+	for i, offset in offsets {
+		mut bad := raw.clone()
+		bad[offset] = values[i]
+		if !binary_fixture_rejected(path, bad) {
+			accepted << labels[i]
+		}
+	}
+	mut detached_geometry := raw.clone()
+	detached_geometry[edge + 35] ^= u8(1)
+	if !binary_fixture_rejected(path, detached_geometry) {
+		accepted << 'detached geometry endpoint'
+	}
+	mut trailing := raw.clone()
+	trailing << u8(0)
+	if !binary_fixture_rejected(path, trailing) {
+		accepted << 'trailing byte'
+	}
+	if !binary_fixture_rejected(path, raw[..raw.len - 1]) {
+		accepted << 'truncated table'
+	}
+	println('accepted invalid binary fixtures: ${accepted}')
+	assert accepted.len == 0, 'invalid binary graph accepted'
+	write_graph_fixture(path, raw)
+	loaded := load_graph_binary(path) or { panic('valid fixture rejected') }
+	assert loaded.node_count() == 2
+	assert loaded.edge_count() == 1
+	assert loaded.out_edges(0) == [u32(0)]
+	assert loaded.in_edges(1) == [u32(0)]
+}
