@@ -2,7 +2,7 @@ module formats
 
 import core
 import graph
-import json
+import json2
 import os
 
 // GeoJSONFeatureCollection models a GeoJSON document per RFC 7946.
@@ -53,12 +53,12 @@ pub fn route_to_geojson(geometry []core.Coord, distance_m f64, duration_ms u32) 
 		features: [feature]
 	}
 
-	return json.encode(fc)
+	return json2.encode(fc, escape_unicode: true, time_as_unix: true)
 }
 
 // parse_geojson_linestrings extracts line string features from raw GeoJSON text.
 pub fn parse_geojson_linestrings(raw_json string) ?[]GeoJSONFeature {
-	fc := json.decode(GeoJSONFeatureCollection, raw_json) or { return none }
+	fc := json2.decode[GeoJSONFeatureCollection](raw_json) or { return none }
 	mut result := []GeoJSONFeature{}
 	for feat in fc.features {
 		if feat.geometry.geom_type == 'LineString' {
