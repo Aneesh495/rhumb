@@ -32,30 +32,41 @@ pub fn (m &MapMatcher) match_trajectory(g &graph.Graph, trajectory []GPSPoint, p
 
 	if trajectory.len == 1 {
 		pt := trajectory[0]
-		edge_id, proj := g.find_nearest_edge(pt.coord, m.search_radius) or { return none }
+		candidates := m.find_candidates(g, pt, profile)
+		if candidates.len == 0 {
+			return none
+		}
+		mut best := candidates[0]
+		for cand in candidates {
+			if cand.distance_m < best.distance_m || (cand.distance_m == best.distance_m
+				&& cand.edge_id < best.edge_id) {
+				best = cand
+			}
+		}
+		conf := math.clamp(1.0 - best.distance_m / m.search_radius, 0.0, 1.0)
 		matched := MatchedPoint{
 			original_gps: pt
-			matched_coord: proj.projected_point
-			edge_id: edge_id
-			distance_m: proj.distance_m
-			confidence: 1.0
+			matched_coord: best.projected_coord
+			edge_id: best.edge_id
+			distance_m: best.distance_m
+			confidence: conf
 		}
 		return MatchResult{
 			matched_points: [matched]
-			matched_edges: [edge_id]
-			matched_geometry: [proj.projected_point]
+			matched_edges: [best.edge_id]
+			matched_geometry: [best.projected_coord]
 			total_distance_m: 0.0
-			average_confidence: 1.0
+			average_confidence: conf
 		}
 	}
 
 	// Step 1: Candidate Generation
 	mut candidates_by_step := [][]MatchCandidate{cap: trajectory.len}
 	for pt in trajectory {
-		candidates := m.find_candidates(g, pt)
+		candidates := m.find_candidates(g, pt, profile)
 		if candidates.len == 0 {
 			// Fallback: broaden search radius if no candidate within initial window
-			broader := m.find_candidates_with_radius(g, pt, m.search_radius * 2.0)
+			broader := m.find_candidates_with_radius(g, pt, m.search_radius * 2.0, profile)
 			candidates_by_step << broader
 		} else {
 			candidates_by_step << candidates
@@ -160,6 +171,7 @@ pub fn (m &MapMatcher) match_trajectory(g &graph.Graph, trajectory []GPSPoint, p
 	}
 
 	mut matched_candidates := []MatchCandidate{len: num_steps}
+	mut selected := []bool{len: num_steps}
 	mut curr_idx := best_final_idx
 
 	if best_final_step >= 0 {
@@ -180,12 +192,14 @@ pub fn (m &MapMatcher) match_trajectory(g &graph.Graph, trajectory []GPSPoint, p
 				curr_idx = best_j
 			}
 			matched_candidates[t] = candidates_by_step[t][curr_idx]
+			selected[t] = true
 			curr_idx = backtrack[t][curr_idx]
 		}
 
 		for t in (best_final_step + 1) .. num_steps {
 			if candidates_by_step[t].len > 0 {
 				matched_candidates[t] = candidates_by_step[t][0]
+				selected[t] = true
 			}
 		}
 	}
@@ -202,7 +216,7 @@ pub fn (m &MapMatcher) match_trajectory(g &graph.Graph, trajectory []GPSPoint, p
 		cand := matched_candidates[t]
 
 		// Fallback to original GPS fix if candidate is empty or invalid
-		is_valid_cand := cand.projected_coord.is_valid() && (cand.projected_coord.lat != 0.0 || cand.projected_coord.lon != 0.0)
+		is_valid_cand := selected[t] && cand.projected_coord.is_valid()
 		matched_coord := if is_valid_cand {
 			cand.projected_coord
 		} else {
@@ -219,7 +233,7 @@ pub fn (m &MapMatcher) match_trajectory(g &graph.Graph, trajectory []GPSPoint, p
 		matched_points << MatchedPoint{
 			original_gps: pt
 			matched_coord: matched_coord
-			edge_id: cand.edge_id
+			edge_id: if is_valid_cand { cand.edge_id } else { graph.infinity_weight }
 			distance_m: if is_valid_cand { cand.distance_m } else { 0.0 }
 			confidence: conf
 		}
@@ -252,11 +266,11 @@ pub fn (m &MapMatcher) match_trajectory(g &graph.Graph, trajectory []GPSPoint, p
 }
 
 // find_candidates locates road segment projections within default search radius.
-fn (m &MapMatcher) find_candidates(g &graph.Graph, pt GPSPoint) []MatchCandidate {
-	return m.find_candidates_with_radius(g, pt, m.search_radius)
+fn (m &MapMatcher) find_candidates(g &graph.Graph, pt GPSPoint, profile graph.VehicleProfile) []MatchCandidate {
+	return m.find_candidates_with_radius(g, pt, m.search_radius, profile)
 }
 
-fn (m &MapMatcher) find_candidates_with_radius(g &graph.Graph, pt GPSPoint, radius_m f64) []MatchCandidate {
+fn (m &MapMatcher) find_candidates_with_radius(g &graph.Graph, pt GPSPoint, radius_m f64, profile graph.VehicleProfile) []MatchCandidate {
 	search_pad := radius_m / 111320.0
 	query_box := core.new_bbox2d(pt.coord.lat - search_pad, pt.coord.lon - search_pad,
 		pt.coord.lat + search_pad, pt.coord.lon + search_pad)
@@ -266,22 +280,17 @@ fn (m &MapMatcher) find_candidates_with_radius(g &graph.Graph, pt GPSPoint, radi
 
 	for e_id in candidate_edges {
 		edge := g.edges[e_id]
-		if edge.geometry.len < 2 {
+		if profile.compute_traversal_ms(edge) == graph.infinity_weight {
 			continue
 		}
-
-		for i in 0 .. (edge.geometry.len - 1) {
-			proj := core.project_point_to_segment(pt.coord, edge.geometry[i], edge.geometry[i + 1])
-			if proj.distance_m <= radius_m {
-				log_p := emission_log_probability(proj.distance_m, m.sigma_z)
-				results << MatchCandidate{
-					edge_id: e_id
-					projected_coord: proj.projected_point
-					distance_m: proj.distance_m
-					fraction: proj.fraction
-					emission_log_prob: log_p
-				}
-				break // One best projection per edge is sufficient
+		proj := core.project_point_to_polyline(pt.coord, edge.geometry) or { continue }
+		if proj.distance_m <= radius_m {
+			results << MatchCandidate{
+				edge_id: e_id
+				projected_coord: proj.projected_point
+				distance_m: proj.distance_m
+				fraction: proj.fraction
+				emission_log_prob: emission_log_probability(proj.distance_m, m.sigma_z)
 			}
 		}
 	}

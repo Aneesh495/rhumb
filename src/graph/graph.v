@@ -137,13 +137,12 @@ pub fn (g &Graph) find_nearest_edge(pt core.Coord, max_dist_m f64) ?(u32, core.P
 		if edge.geometry.len < 2 {
 			continue
 		}
-		for i in 0 .. (edge.geometry.len - 1) {
-			proj := core.project_point_to_segment(pt, edge.geometry[i], edge.geometry[i + 1])
-			if proj.distance_m < best_proj.distance_m && proj.distance_m <= max_dist_m {
-				best_proj = proj
-				best_edge = e_id
-				found = true
-			}
+		proj := core.project_point_to_polyline(pt, edge.geometry) or { continue }
+		if proj.distance_m <= max_dist_m && (!found || proj.distance_m < best_proj.distance_m
+			|| (proj.distance_m == best_proj.distance_m && e_id < best_edge)) {
+			best_proj = proj
+			best_edge = e_id
+			found = true
 		}
 	}
 
