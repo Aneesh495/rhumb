@@ -1,0 +1,41 @@
+name: Verify V engine
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  v-engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install pinned V compiler
+        id: compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 \
+            'https://github.com/vlang/v/releases/download/weekly.2026.50/v_linux.zip' -o "$RUNNER_TEMP/v-linux.zip"
+          printf '%s  %s\n' '4d0a715a2aaf048249138f030771e550102efe4525cb259ef71e5e2c3b7cad29' "$RUNNER_TEMP/v-linux.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/v-linux.zip" -d "$RUNNER_TEMP/v-toolchain"
+          test -x "$RUNNER_TEMP/v-toolchain/v/v"
+          "$RUNNER_TEMP/v-toolchain/v/v" version
+          echo "$RUNNER_TEMP/v-toolchain/v" >> "$GITHUB_PATH"
+      - name: Run native V regression suite
+        run: make test
+      - name: Build and exercise the native CLI
+        if: always() && steps.compiler.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          make build
+          bin/rhumb --version | grep -F 'Rhumb Engine v0.1.0'
+          bin/rhumb info | grep -F 'Total Vertices (Nodes): 25'
+          bin/rhumb route --from 37.7850,-122.4150 --to 37.7730,-122.3990 | grep -F 'Route computed successfully!'
