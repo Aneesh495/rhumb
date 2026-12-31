@@ -40,6 +40,9 @@ jobs:
           bin/rhumb info | grep -F 'Total Vertices (Nodes): 25'
           bin/rhumb route --from 37.7850,-122.4150 --to 37.7730,-122.3990 | grep -F 'Route computed successfully!'
 
+      - name: Exercise native local HTTP socket
+        run: python3 scripts/test_native_http.py
+
       - name: Build and verify relocated native source kit
         run: python3 scripts/native_source_kit.py --output artifacts/native-source
       - name: Upload native source evidence

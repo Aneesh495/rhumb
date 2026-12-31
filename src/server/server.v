@@ -3,10 +3,12 @@ module server
 import core
 import formats
 import graph
+import json2
 import matcher
 import navigation
 import os
 import routing
+import strconv
 import strings
 import tiles
 
@@ -199,6 +201,9 @@ fn (s &HTTPServer) handle_route(req HTTPRequest) HTTPResponse {
 
 	profile := s.config.profile
 	algo := req.query_params['algo'] or { 'dijkstra' }
+	if algo !in ['dijkstra', 'astar', 'bi_astar', 'bi_dijkstra'] {
+		return bad_request('unknown routing algorithm')
+	}
 
 	opt_res := match algo {
 		'astar' { routing.astar_shortest_path(s.graph, src_node, tgt_node, profile) }
@@ -239,6 +244,9 @@ fn (s &HTTPServer) handle_match(req HTTPRequest) HTTPResponse {
 		return bad_request('unsupported trajectory payload format (please provide GPX 1.1 XML)')
 	}
 
+	if trajectory.len > 1024 {
+		return bad_request('trajectory exceeds 1024 points')
+	}
 	if trajectory.len == 0 {
 		return bad_request('trajectory contains no GPS track points')
 	}
@@ -271,10 +279,13 @@ fn (s &HTTPServer) handle_isochrone(req HTTPRequest) HTTPResponse {
 
 	mut buckets := [u32(300000), u32(600000), u32(900000)] // 5, 10, 15 min defaults
 	if 'time' in req.query_params {
-		sec := req.query_params['time'].int()
-		if sec > 0 {
-			buckets = [u32(sec * 1000)]
+		sec := parse_bounded_uint(req.query_params['time'], 86400) or {
+			return bad_request('time must be 1 to 86400 seconds')
 		}
+		if sec == 0 {
+			return bad_request('time must be 1 to 86400 seconds')
+		}
+		buckets = [u32(sec * 1000)]
 	}
 
 	res := routing.compute_isochrones(s.graph, center_node, buckets, s.config.profile)
@@ -310,15 +321,19 @@ fn (s &HTTPServer) handle_isochrone(req HTTPRequest) HTTPResponse {
 
 fn (s &HTTPServer) handle_tiles(path string) HTTPResponse {
 	// Parse /api/v1/tiles/:z/:x/:y.mvt
-	clean := path.replace('/api/v1/tiles/', '').replace('.mvt', '')
+	if !path.starts_with('/api/v1/tiles/') || !path.ends_with('.mvt') {
+		return bad_request('invalid vector tile URL')
+	}
+	clean := path['/api/v1/tiles/'.len..path.len - '.mvt'.len]
 	parts := clean.split('/')
 	if parts.len != 3 {
 		return bad_request('invalid tile URL path (expected /api/v1/tiles/:z/:x/:y.mvt)')
 	}
 
-	z := parts[0].int()
-	x := parts[1].int()
-	y := parts[2].int()
+	z := parse_bounded_uint(parts[0], 22) or { return bad_request('invalid tile zoom') }
+	limit := (1 << z) - 1
+	x := parse_bounded_uint(parts[1], limit) or { return bad_request('invalid tile x') }
+	y := parse_bounded_uint(parts[2], limit) or { return bad_request('invalid tile y') }
 
 	tile_bytes := tiles.generate_road_tile(s.graph, z, x, y)
 
@@ -350,8 +365,8 @@ fn parse_lat_lon(str string) ?core.Coord {
 	if parts.len != 2 {
 		return none
 	}
-	lat := parts[0].trim_space().f64()
-	lon := parts[1].trim_space().f64()
+	lat := parse_decimal(parts[0].trim_space()) or { return none }
+	lon := parse_decimal(parts[1].trim_space()) or { return none }
 	c := core.Coord{
 		lat: lat
 		lon: lon
@@ -362,12 +377,49 @@ fn parse_lat_lon(str string) ?core.Coord {
 	return c
 }
 
+fn parse_bounded_uint(value string, limit int) ?int {
+	if value.len == 0 || value.len > 8 {
+		return none
+	}
+	for ch in value {
+		if ch < `0` || ch > `9` {
+			return none
+		}
+	}
+	n := strconv.atoi(value) or { return none }
+	if n < 0 || n > limit {
+		return none
+	}
+	return n
+}
+
+fn parse_decimal(value string) ?f64 {
+	if value.len == 0 || value.len > 32 {
+		return none
+	}
+	mut digits := 0
+	mut dots := 0
+	for i, ch in value {
+		if ch >= `0` && ch <= `9` {
+			digits++
+		} else if ch == `.` {
+			dots++
+		} else if i != 0 || ch !in [`+`, `-`] {
+			return none
+		}
+	}
+	if digits == 0 || dots > 1 {
+		return none
+	}
+	return value.f64()
+}
+
 fn bad_request(msg string) HTTPResponse {
 	return HTTPResponse{
 		status_code: 400
 		status_text: 'Bad Request'
 		content_type: 'application/json'
-		body: '{"error":"${msg}"}'
+		body: json2.encode({'error': msg})
 		is_binary: false
 	}
 }
@@ -377,7 +429,7 @@ fn not_found(msg string) HTTPResponse {
 		status_code: 404
 		status_text: 'Not Found'
 		content_type: 'application/json'
-		body: '{"error":"${msg}"}'
+		body: json2.encode({'error': msg})
 		is_binary: false
 	}
 }

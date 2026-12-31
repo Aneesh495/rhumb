@@ -8,6 +8,7 @@ import navigation
 import os
 import routing
 import server
+import strconv
 
 // run_cli routes arguments from main into subcommands.
 pub fn run_cli(args []string) {
@@ -251,7 +252,10 @@ fn run_serve_cmd(args []string) {
 		match args[i] {
 			'--port' {
 				if i + 1 < args.len {
-					port = args[i + 1].int()
+					port = strconv.atoi(args[i + 1]) or {
+						print_error('Invalid TCP port')
+						exit(1)
+					}
 					i++
 				}
 			}
@@ -275,12 +279,10 @@ fn run_serve_cmd(args []string) {
 		host: host
 		profile: car
 	}, &g)
-	_ = srv
-
-	print_success('Rhumb HTTP Engine active on http://${host}:${port}/')
-	print_info('Interactive Web Dashboard: http://${host}:${port}/')
-	print_info('REST API Health Endpoint: http://${host}:${port}/api/v1/health')
-	print_info('Press Ctrl+C to stop.')
+	srv.listen_local() or {
+		print_error(err.msg())
+		exit(1)
+	}
 }
 
 fn parse_coord(str string) ?core.Coord {

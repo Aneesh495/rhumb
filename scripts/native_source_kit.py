@@ -11,7 +11,7 @@ import tarfile
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-PATHS = ("src", "benches", "docs", "data", "web/index.html", "Makefile", "README.md", "v.mod")
+PATHS = ("src", "benches", "docs", "data", "web/index.html", "Makefile", "README.md", "v.mod", "scripts/test_native_http.py")
 
 
 def git(*args):
@@ -132,6 +132,7 @@ def main():
         subprocess.run(["make", "test"], cwd=source, check=True, timeout=300)
         subprocess.run(["make", "build"], cwd=source, check=True, timeout=120)
         cli_checks(source, work)
+        subprocess.run(["python3", str(source / "scripts/test_native_http.py"), str(source)], cwd=work, check=True, timeout=45)
         assert not (source / ".git").exists()
 
 
