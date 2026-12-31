@@ -57,4 +57,5 @@ jobs:
           "$RUNNER_TEMP/rhumb-browser/bin/python" -m pip install playwright==1.55.0
           "$RUNNER_TEMP/rhumb-browser/bin/python" -m playwright install --with-deps chromium
       - name: Verify offline desktop and mobile workbench
-        run: "$RUNNER_TEMP/rhumb-browser/bin/python" scripts/test_native_browser.py
+        run: |
+          "$RUNNER_TEMP/rhumb-browser/bin/python" scripts/test_native_browser.py
