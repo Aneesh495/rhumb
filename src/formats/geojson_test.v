@@ -46,9 +46,12 @@ fn test_geojson_to_graph_loader() {
 	mut builder := graph.new_graph_builder()
 	count := load_geojson_to_graph(sample_geojson, mut builder) or { panic('failed to load') }
 
-	assert count == 1
+	assert count == 2
 	g := builder.build()
-	assert g.edge_count() == 1
+	assert g.edge_count() == 2
 	assert g.edges[0].name == 'Market St'
 	assert g.edges[0].geometry.len == 3
+	assert g.edges[1].source == g.edges[0].target
+	assert g.edges[1].target == g.edges[0].source
+	assert g.edges[1].geometry == g.edges[0].geometry.reverse()
 }
