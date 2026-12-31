@@ -38,11 +38,23 @@ class MatchedPoint:
     confidence: float
 
 @dataclass
+class MatchSegment:
+    sample_start: int
+    sample_end_exclusive: int
+    network_distance_m: float
+    geometry: List[Coord]
+
+@dataclass
 class MatchResult:
     matched_points: List[MatchedPoint]
     total_distance_m: float
     average_confidence: Optional[float]
     matched_geometry: List[Coord]
+    segments: List[MatchSegment] = field(default_factory=list)
+    input_samples: Optional[int] = None
+    matched_samples: Optional[int] = None
+    unmatched_indices: List[int] = field(default_factory=list)
+    distance_kind: Optional[str] = None
 
 @dataclass
 class Isochrone:

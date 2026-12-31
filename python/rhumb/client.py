@@ -6,7 +6,7 @@ import urllib.error
 import xml.etree.ElementTree as ET
 from typing import List, Tuple, Optional, Dict, Any
 
-from .types import Coord, RouteResult, TurnInstruction, MatchResult, MatchedPoint, Isochrone
+from .types import Coord, RouteResult, TurnInstruction, MatchResult, MatchSegment, MatchedPoint, Isochrone
 
 class RhumbError(Exception):
     """Raised when the Rhumb routing engine returns an error or fails to connect."""
@@ -49,6 +49,78 @@ def _geojson_coord(position: list) -> Coord:
     if not isinstance(position, list) or len(position) not in (2, 3):
         raise ValueError("expected a GeoJSON position with two or three coordinates")
     return _coordinate(position[1],position[0])
+
+
+def _count(value: Any) -> int:
+    if isinstance(value, str) and value.isascii() and value.isdecimal() and len(value) <= 4:
+        value = int(value)
+    if type(value) is not int or not 0 <= value <= 1024:
+        raise ValueError("expected bounded non-negative count")
+    return value
+
+
+def _segmented_match(data: dict, expected_count: Optional[int]) -> MatchResult:
+    summary = data["summary"]
+    features = data["features"]
+    if not isinstance(summary, dict) or not isinstance(features, list):
+        raise TypeError("expected summary and features")
+    count = _count(summary["input_samples"])
+    matched = _count(summary["matched_samples"])
+    if expected_count is not None and count != expected_count:
+        raise ValueError("unexpected input sample count")
+    if _count(summary["segment_count"]) != len(features):
+        raise ValueError("segment count mismatch")
+    raw_unmatched = summary["unmatched_indices"]
+    if not isinstance(raw_unmatched, list):
+        raise ValueError("expected unmatched indices")
+    unmatched = [_count(index) for index in raw_unmatched]
+    if unmatched != sorted(set(unmatched)) or any(index >= count for index in unmatched):
+        raise ValueError("invalid unmatched indices")
+    if matched + len(unmatched) != count:
+        raise ValueError("sample count mismatch")
+
+    segments = []
+    covered = set()
+    last_end = 0
+    for index, feature in enumerate(features):
+        props = feature["properties"]
+        geometry = feature["geometry"]
+        if feature["type"] != "Feature" or geometry["type"] != "LineString":
+            raise ValueError("expected projected LineString")
+        if (props["distance_kind"] != "selected_network_transitions"
+                or props["geometry_kind"] != "projected_samples"
+                or _count(props["segment_index"]) != index):
+            raise ValueError("invalid segment semantics")
+        start = _count(props["sample_start"])
+        end = _count(props["sample_end_exclusive"])
+        if not last_end <= start < end <= count or _count(props["geometry_points"]) != end - start:
+            raise ValueError("invalid segment range")
+        positions = geometry["coordinates"]
+        if not isinstance(positions, list) or len(positions) != max(2, end - start):
+            raise ValueError("geometry does not match sample range")
+        points = [_geojson_coord(pos) for pos in positions]
+        distance = _nonnegative_metric(props["distance_m"])
+        if end - start == 1:
+            if points[0] != points[1] or distance != 0:
+                raise ValueError("invalid singleton segment")
+            points = points[:1]
+        segments.append(MatchSegment(start, end, distance, points))
+        covered.update(range(start, end))
+        last_end = end
+
+    if covered != set(range(count)) - set(unmatched):
+        raise ValueError("segments do not partition matched observations")
+    total = _nonnegative_metric(summary["network_distance_m"])
+    # Feature distances are rounded to a tenth of a metre; the summary is not.
+    if abs(sum(segment.network_distance_m for segment in segments) - total) > 0.05 * len(segments) + 1e-6:
+        raise ValueError("segment and total distance disagree")
+    return MatchResult(
+        matched_points=[], total_distance_m=total,
+        average_confidence=_confidence(summary["average_confidence"]),
+        matched_geometry=segments[0].geometry.copy() if len(segments) == 1 else [],
+        segments=segments, input_samples=count, matched_samples=matched,
+        unmatched_indices=unmatched, distance_kind="selected_network_transitions",
+    )
 
 
 class RhumbClient:
@@ -176,10 +248,16 @@ class RhumbClient:
                           xmlns="http://www.topografix.com/GPX/1/1")
         segment = ET.SubElement(ET.SubElement(root, "trk"), "trkseg")
         for lat, lon in points:
-            # The daemon's GPX reader expects one track point per line.
             ET.SubElement(segment, "trkpt", lat=str(lat), lon=str(lon))
         ET.indent(root)
         body = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+        return self._match_gpx(body, len(points))
+
+    def match_gpx(self, gpx: str) -> MatchResult:
+        """Match GPX text, preserving explicit track segments and observed timestamps."""
+        return self._match_gpx(gpx.encode("utf-8"), None)
+
+    def _match_gpx(self, body: bytes, expected_count: Optional[int]) -> MatchResult:
         url = f"{self.base_url}/api/v1/match"
         req = urllib.request.Request(
             url,
@@ -205,6 +283,8 @@ class RhumbClient:
 
         if data.get("type") == "FeatureCollection":
             try:
+                if "summary" in data:
+                    return _segmented_match(data, expected_count)
                 (feature,) = data["features"]
                 geometry = feature["geometry"]
                 if geometry["type"] != "LineString":

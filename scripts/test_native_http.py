@@ -83,6 +83,13 @@ try:
     subprocess.run([str(ROOT / "bin/rhumb"), "match", "--gpx", str(trace_path), "--output", str(output_path)],
                    cwd=outside.name, check=True, capture_output=True, timeout=10)
     assert matched == json.loads(output_path.read_text()), "HTTP and CLI matching receipts differ"
+    sys.path.insert(0, str(ROOT / "python"))
+    from rhumb import RhumbClient
+    sdk_match = RhumbClient(base).match_gpx(segmented.decode())
+    assert sdk_match.unmatched_indices == [4] and sdk_match.matched_samples == 5
+    assert [(s.sample_start, s.sample_end_exclusive, len(s.geometry)) for s in sdk_match.segments] == [(0, 2, 2), (2, 3, 1), (3, 4, 1), (5, 6, 1)]
+    assert sdk_match.matched_geometry == [] and sdk_match.total_distance_m == matched["summary"]["network_distance_m"]
+    assert sdk_match.distance_kind == "selected_network_transitions"
     for broken in [b'<gpx><trk><trkseg><trkpt lat="91" lon="0"/></trkseg></trk></gpx>',
                    b'<gpx><trk><trkseg><trkpt lat="0" lon="0"><time>invalid</time></trkpt></trkseg></trk></gpx>']:
         assert fetch("/api/v1/match", "POST", broken)[0] == 400
@@ -111,7 +118,7 @@ try:
     assert fetch("/unrecognized")[0] == 404
     status, mime, raw = fetch("/")
     assert status == 200 and mime == "text/html" and b"Rhumb" in raw
-    print("Native loopback listener: health, 80 exact directed network edges, route, GPX, MVT, relocated UI, isochrone, encoded coordinates, four same-origin zero-cost routes, and eleven error/method controls.")
+    print("Native loopback listener: health, 80 exact directed network edges, route, GPX CLI/HTTP/SDK segmented parity, MVT, relocated UI, isochrone, encoded coordinates, four same-origin zero-cost routes, and eleven error/method controls.")
 finally:
     if p.poll() is None:
         p.terminate()
