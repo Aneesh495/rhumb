@@ -17,7 +17,7 @@ pub:
 	edge_id           u32
 	projected_coord   core.Coord
 	distance_m        f64
-	fraction          f64 // Along-track fraction: 0.0 at segment start, 1.0 at segment end
+	fraction          f64 // Along-track fraction: 0.0 at edge start, 1.0 at edge end
 	emission_log_prob f64
 }
 
@@ -26,7 +26,7 @@ pub struct MatchedPoint {
 pub:
 	original_gps  GPSPoint
 	matched_coord core.Coord
-	edge_id       u32
+	edge_id       u32 // graph.infinity_weight when no candidate was selected
 	distance_m    f64
 	confidence    f64 // Normalized confidence score in [0.0, 1.0]
 }

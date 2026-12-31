@@ -148,6 +148,34 @@ pub fn project_point_to_segment(p Coord, a Coord, b Coord) PointProjection {
 	}
 }
 
+// project_point_to_polyline selects the closest segment and normalizes its
+// along-track position by total geometric length, not segment index.
+pub fn project_point_to_polyline(p Coord, points []Coord) ?PointProjection {
+	if points.len < 2 {
+		return none
+	}
+	mut total := 0.0
+	mut best_along := 0.0
+	mut best := PointProjection{distance_m: math.max_f64}
+	for i in 0 .. (points.len - 1) {
+		length := haversine_distance_m(points[i], points[i + 1])
+		proj := project_point_to_segment(p, points[i], points[i + 1])
+		if proj.distance_m < best.distance_m {
+			best = proj
+			best_along = total + proj.fraction * length
+		}
+		total += length
+	}
+	if best.distance_m == math.max_f64 {
+		return none
+	}
+	return PointProjection{
+		projected_point: best.projected_point
+		distance_m: best.distance_m
+		fraction: if total > 0.0 { best_along / total } else { 0.0 }
+	}
+}
+
 // cross_track_distance_m computes spherical cross-track distance from query point p
 // to great circle passing through line segment (a, b).
 pub fn cross_track_distance_m(p Coord, a Coord, b Coord) f64 {

@@ -60,3 +60,21 @@ fn test_match_candidates_obey_vehicle_access() {
 		assert foot.matched_edges == [u32(0)]
 	}
 }
+
+fn test_unmatched_fix_does_not_alias_edge_zero() {
+	mut b := graph.new_graph_builder()
+	a := core.Coord{lat: 0.0, lon: 1.0}
+	z := core.Coord{lat: 0.0, lon: 1.001}
+	u := b.add_node(1, a, 0)
+	v := b.add_node(2, z, 0)
+	b.add_edge(u, v, 111.0, 30.0, .residential, graph.access_car, .forward_only,
+		.asphalt, 'road', []core.Coord{})
+	g := b.build()
+	m := new_map_matcher()
+	pts := [GPSPoint{coord: a}, GPSPoint{coord: core.Coord{lat: 0.1, lon: 1.0}},
+		GPSPoint{coord: z}]
+	res := m.match_trajectory(&g, pts, graph.car_profile()) or { panic('match missing') }
+	assert res.matched_points[0].edge_id == 0
+	assert res.matched_points[1].edge_id == graph.infinity_weight
+	assert res.matched_points[2].edge_id == 0
+}
