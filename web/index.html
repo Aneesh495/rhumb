@@ -1,80 +1,64 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-	<meta charset="UTF-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>Rhumb - Geospatial Routing and Map Matching</title>
-	<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-	<style>
-		body, html { margin: 0; padding: 0; height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: #0d1117; color: #c9d1d9; }
-		#map { height: 100%; width: 100%; }
-		.panel { position: absolute; top: 16px; left: 16px; z-index: 1000; background: rgba(22, 27, 34, 0.95); backdrop-filter: blur(8px); border: 1px solid #30363d; border-radius: 8px; padding: 16px; width: 320px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); }
-		h1 { margin: 0 0 12px 0; font-size: 18px; color: #58a6ff; display: flex; align-items: center; gap: 8px; }
-		.badge { background: #238636; color: #fff; font-size: 11px; padding: 2px 6px; border-radius: 12px; font-weight: normal; }
-		.control-group { margin-bottom: 12px; }
-		label { display: block; font-size: 12px; color: #8b949e; margin-bottom: 4px; }
-		input, select, button { width: 100%; box-sizing: border-box; background: #0d1117; border: 1px solid #30363d; border-radius: 6px; color: #c9d1d9; padding: 8px; font-size: 13px; }
-		button { background: #1f6feb; border: none; color: #fff; font-weight: 600; cursor: pointer; margin-top: 6px; transition: background 0.2s; }
-		button:hover { background: #388bfd; }
-		.metrics { margin-top: 12px; font-size: 12px; border-top: 1px solid #30363d; padding-top: 8px; line-height: 1.6; }
-	</style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rhumb · Native routing workbench</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1320;--panel:#111d2d;--line:#29394e;--text:#e8eff8;--muted:#a2b4c9;--accent:#6cddd1;--route:#e8be72}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,sans-serif}header{max-width:1260px;margin:auto;padding:24px 28px 18px;display:flex;justify-content:space-between;gap:16px;align-items:center;border-bottom:1px solid var(--line)}h1{margin:0;font-size:26px;letter-spacing:-.04em}header p{margin:3px 0;color:var(--muted)}.tag{font:12px ui-monospace,monospace;border:1px solid var(--line);border-radius:99px;padding:7px 12px;color:var(--accent);white-space:nowrap}main{max-width:1260px;margin:auto;display:grid;grid-template-columns:310px minmax(0,1fr);gap:18px;padding:24px 28px}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}h2{font-size:14px;text-transform:uppercase;letter-spacing:.11em;margin:0 0 16px;color:var(--muted)}label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}input,select,textarea,button{font:inherit;width:100%;border:1px solid var(--line);color:var(--text);background:#0d1827;border-radius:7px;padding:9px}button{margin-top:16px;background:var(--accent);color:#0b272a;border-color:transparent;font-weight:700;cursor:pointer}button:disabled{opacity:.5;cursor:wait}button.secondary{background:transparent;color:var(--accent);border-color:var(--line)}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}textarea{min-height:115px;resize:vertical;font:12px ui-monospace,monospace}.hint,.legend{font-size:12px;color:var(--muted)}.visual{display:flex;flex-direction:column;gap:16px}.map-shell{background:#0d1928;border:1px solid var(--line);border-radius:12px;overflow:hidden}svg{width:100%;height:auto;display:block;min-height:250px}.gridline{stroke:#253a51;stroke-width:1}.network-edge{fill:none;stroke:#6886a1;stroke-width:3;stroke-linejoin:round;stroke-linecap:round}.path{fill:none;stroke:var(--route);stroke-width:6;stroke-linejoin:round;stroke-linecap:round}.map-node{fill:#a2c1d4;stroke:#14293c;stroke-width:2}.endpoint{fill:var(--accent);stroke:#102537;stroke-width:3}.legend{display:flex;gap:16px;flex-wrap:wrap;margin:12px 16px}.legend span:before{content:"";display:inline-block;width:18px;height:3px;background:#6886a1;vertical-align:middle;margin-right:6px}.legend span:nth-child(2):before{background:var(--route)}.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.metric{border-radius:9px;background:#0d1928;border:1px solid var(--line);padding:12px}.metric strong{display:block;font-size:22px;font-variant-numeric:tabular-nums}.metric small{color:var(--muted)}#status{min-height:24px;color:var(--accent);margin:0}#status.error{color:#ffafaa}.section{border-top:1px solid var(--line);margin-top:18px;padding-top:16px}@media(max-width:720px){header{padding:18px 16px;align-items:flex-start;flex-wrap:wrap}main{grid-template-columns:minmax(0,1fr);padding:16px}.metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.metric strong{font-size:16px}.card{min-width:0;padding:14px}}
+</style>
 </head>
 <body>
-	<div class="panel">
-		<h1>Rhumb Engine <span class="badge">v0.1.0</span></h1>
-		<div class="control-group">
-			<label>Origin (lat,lon)</label>
-			<input type="text" id="origin" value="37.7749,-122.4194" />
-		</div>
-		<div class="control-group">
-			<label>Destination (lat,lon)</label>
-			<input type="text" id="dest" value="37.7833,-122.4167" />
-		</div>
-		<div class="control-group">
-			<label>Routing Algorithm</label>
-			<select id="algo">
-				<option value="dijkstra">Dijkstra (Exact)</option>
-				<option value="astar">A* (Goal-Directed)</option>
-				<option value="bi_dijkstra">Bidirectional Dijkstra</option>
-				<option value="bi_astar">Bidirectional A*</option>
-			</select>
-		</div>
-		<button id="route-btn">Compute Shortest Route</button>
-		<div class="metrics" id="metrics-panel">
-			Graph loaded: Ready for navigation and map matching.
-		</div>
-	</div>
-	<div id="map"></div>
-	<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-	<script>
-		const map = L.map('map').setView([37.7749, -122.4194], 14);
-		L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-			attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
-			maxZoom: 19
-		}).addTo(map);
-		let currentRouteLayer = null;
-		document.getElementById('route-btn').addEventListener('click', async () => {
-			const from = document.getElementById('origin').value;
-			const to = document.getElementById('dest').value;
-			const algo = document.getElementById('algo').value;
-			try {
-				const res = await fetch('/api/v1/route?from=' + from + '&to=' + to + '&algo=' + algo);
-				if (!res.ok) throw new Error('Route calculation failed');
-				const data = await res.json();
-				if (currentRouteLayer) map.removeLayer(currentRouteLayer);
-				currentRouteLayer = L.geoJSON(data, {
-					style: { color: '#58a6ff', weight: 5, opacity: 0.9 }
-				}).addTo(map);
-				map.fitBounds(currentRouteLayer.getBounds(), { padding: [50, 50] });
-				const props = data.features[0].properties;
-				document.getElementById('metrics-panel').innerHTML =
-					'<strong>Distance:</strong> ' + (props.distance_m / 1000).toFixed(2) + ' km<br/>' +
-					'<strong>Estimated Time:</strong> ' + props.duration_s + ' seconds<br/>' +
-					'<strong>Status:</strong> Optimal Shortest Path Found';
-			} catch (err) {
-				document.getElementById('metrics-panel').innerHTML = '<span style="color:#f85149;">' + err.message + '</span>';
-			}
-		});
-	</script>
-</body>
-</html>
+<header><div><h1>Rhumb</h1><p>Native geospatial routing and trajectory matching</p></div><span id="health" class="tag">Connecting to local engine</span></header>
+<main>
+<section class="card" aria-label="Routing controls">
+<h2>Route planner</h2>
+<label for="origin">Origin · latitude, longitude</label><input id="origin" value="37.7850,-122.4150" autocomplete="off">
+<label for="dest">Destination · latitude, longitude</label><input id="dest" value="37.7730,-122.3990" autocomplete="off">
+<label for="algo">Search algorithm</label><select id="algo"><option value="dijkstra">Dijkstra</option><option value="astar">A*</option><option value="bi_dijkstra">Bidirectional Dijkstra</option><option value="bi_astar">Bidirectional A*</option></select>
+<button id="route-btn">Compute shortest route</button>
+<button id="swap-btn" class="secondary" type="button">Swap endpoints</button>
+<div class="section"><h2>GPX matching</h2><label for="trace">GPX trace</label><textarea id="trace">&lt;gpx&gt;&lt;trk&gt;&lt;trkseg&gt;
+&lt;trkpt lat="37.7850" lon="-122.4140"&gt;&lt;/trkpt&gt;
+&lt;trkpt lat="37.7850" lon="-122.4130"&gt;&lt;/trkpt&gt;
+&lt;trkpt lat="37.7850" lon="-122.4120"&gt;&lt;/trkpt&gt;
+&lt;/trkseg&gt;&lt;/trk&gt;&lt;/gpx&gt;</textarea><button id="match-btn" class="secondary">Match trace</button><p class="hint">Each request runs the native V engine locally. No external map service or location lookup. GPX duration is an illustrative distance-based estimate.</p></div>
+</section>
+<section class="visual" aria-label="Route result">
+<div class="card"><h2>Native graph · synthetic San Francisco grid</h2><div class="map-shell"><svg id="map" viewBox="0 0 800 480" role="img" aria-label="Projected native road graph and selected route"><g id="grid"></g><g id="roads"></g><g id="nodes"></g><g id="result"></g></svg><div class="legend"><span>Graph edge</span><span>Native route or matched trace</span></div></div></div>
+<div class="card"><h2>Engine output</h2><div class="metrics"><div class="metric"><small>Distance</small><strong id="distance">—</strong></div><div class="metric"><small>Duration estimate</small><strong id="duration">—</strong></div><div class="metric"><small>Geometry points</small><strong id="points">—</strong></div></div><p id="status" role="status" aria-live="polite">Connecting…</p></div>
+</section>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id), ns="http://www.w3.org/2000/svg";
+let project=null, requestId=0;
+function el(tag,attrs){const node=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))node.setAttribute(k,String(v));return node;}
+function geoPoints(feature){const pts=feature?.geometry?.coordinates;if(!Array.isArray(pts)||pts.length<2||!pts.every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)))throw Error("Invalid engine geometry");return pts;}
+function path(pts){return pts.map((p,i)=>{const [x,y]=project(p);return (i?"L":"M")+x.toFixed(2)+","+y.toFixed(2)}).join(" ")}
+function status(msg,error=false){$("status").textContent=msg;$("status").classList.toggle("error",error);}
+function busy(on){for(const id of ["route-btn","match-btn","swap-btn","origin","dest","algo","trace"])$(id).disabled=on;}
+async function api(url,options){const response=await fetch(url,options);const data=await response.json();if(!response.ok)throw Error(data.error||"Engine request failed");return data;}
+function drawNetwork(data){
+ const features=data.features;if(!Array.isArray(features)||!features.length)throw Error("Empty native graph");
+ const lines=features.map(geoPoints);
+ let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+ for(const line of lines)for(const [x,y] of line){minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y)}
+ const cx=(minX+maxX)/2,cy=(minY+maxY)/2;
+ const longitudeScale=Math.cos(cy*Math.PI/180), scale=Math.min(680/Math.max((maxX-minX)*longitudeScale,1e-8),360/Math.max(maxY-minY,1e-8));
+ project=([lon,lat])=>[400+(lon-cx)*longitudeScale*scale,240-(lat-cy)*scale];
+ $("roads").replaceChildren(...lines.map(pts=>el("path",{d:path(pts),class:"network-edge"})));
+ const nodes=new Map();for(const pts of lines)for(const p of [pts[0],pts.at(-1)])nodes.set(p.join(","),p);
+ $("nodes").replaceChildren(...[...nodes.values()].map(p=>{const [x,y]=project(p);return el("circle",{cx:x,cy:y,r:4,class:"map-node"})}));
+}
+function render(data,mode){const f=data.features?.[0],pts=geoPoints(f),metrics=f.properties||{};const distance=Number(metrics.distance_m),duration=Number(metrics.duration_s);if(!Number.isFinite(distance)||!Number.isFinite(duration))throw Error("Missing native metrics");const [a,b]=[pts[0],pts.at(-1)].map(project);$("result").replaceChildren(el("path",{d:path(pts),class:"path"}),el("circle",{cx:a[0],cy:a[1],r:7,class:"endpoint"}),el("circle",{cx:b[0],cy:b[1],r:7,class:"endpoint"}));$("distance").textContent=(distance/1000).toFixed(2)+" km";$("duration").textContent=duration.toFixed(1)+" s";$("points").textContent=pts.length;status(mode+" · Native result");}
+function clear(){for(const key of ["distance","duration","points"])$(key).textContent="—";$("result").replaceChildren();}
+async function run(mode,url,options){if(!project)return;const id=++requestId;busy(true);clear();status("Computing "+mode.toLowerCase()+"…");try{const data=await api(url,options);if(id===requestId)render(data,mode)}catch(e){if(id===requestId)status(e.message,true)}finally{if(id===requestId)busy(false)}}
+$("route-btn").addEventListener("click",()=>{const query=new URLSearchParams({from:$("origin").value,to:$("dest").value,algo:$("algo").value});run("Route","/api/v1/route?"+query);});
+$("swap-btn").addEventListener("click",()=>{[$("origin").value,$("dest").value]=[$("dest").value,$("origin").value];});
+$("match-btn").addEventListener("click",()=>run("GPX match","/api/v1/match",{method:"POST",headers:{"Content-Type":"application/gpx+xml"},body:$("trace").value}));
+for(let x=40;x<800;x+=40)$("grid").append(el("line",{x1:x,y1:0,x2:x,y2:480,class:"gridline"}));for(let y=40;y<480;y+=40)$("grid").append(el("line",{x1:0,y1:y,x2:800,y2:y,class:"gridline"}));
+busy(true);Promise.all([api("/api/v1/health"),api("/api/v1/network")]).then(([health,network])=>{drawNetwork(network);$("health").textContent=health.nodes+" nodes · "+health.edges+" directed arcs";status("Ready · "+network.features.length+" native graph edges");busy(false)}).catch(e=>{$("health").textContent="Local service unavailable";status(e.message,true)});
+</script>
+</body></html>

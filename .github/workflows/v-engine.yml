@@ -51,3 +51,11 @@ jobs:
           name: rhumb-native-source
           path: artifacts/native-source
           if-no-files-found: error
+      - name: Install browser acceptance runner
+        run: |
+          python3 -m venv "$RUNNER_TEMP/rhumb-browser"
+          "$RUNNER_TEMP/rhumb-browser/bin/python" -m pip install playwright==1.55.0
+          "$RUNNER_TEMP/rhumb-browser/bin/python" -m playwright install --with-deps chromium
+      - name: Verify offline desktop and mobile workbench
+        run: |
+          "$RUNNER_TEMP/rhumb-browser/bin/python" scripts/test_native_browser.py

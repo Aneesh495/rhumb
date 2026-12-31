@@ -5,6 +5,7 @@ import pathlib
 import socket
 import subprocess
 import time
+import tempfile
 import urllib.error
 import urllib.request
 import sys
@@ -14,8 +15,9 @@ with socket.socket() as listener:
     listener.bind(("127.0.0.1", 0))
     port = listener.getsockname()[1]
 base = f"http://127.0.0.1:{port}"
+outside = tempfile.TemporaryDirectory(prefix="rhumb-http-")
 p = subprocess.Popen([str(ROOT / "bin/rhumb"), "serve", "--host", "127.0.0.1", "--port", str(port)],
-                     cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                     cwd=outside.name, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
 def fetch(path, method="GET", data=None):
     request = urllib.request.Request(base + path, method=method, data=data)
@@ -39,6 +41,17 @@ try:
         raise AssertionError("native listener never became ready")
     assert status == 200 and mime == "application/json"
     assert json.loads(raw)["nodes"] == 25
+    status, mime, raw = fetch("/api/v1/network")
+    assert status == 200 and mime == "application/json"
+    network = json.loads(raw)
+    assert network["type"] == "FeatureCollection"
+    edges = network["features"]
+    assert len(edges) == 80 and len({e["properties"]["edge_id"] for e in edges}) == 80
+    directed = {(e["properties"]["source"], e["properties"]["target"]): e["geometry"]["coordinates"] for e in edges}
+    assert len(directed) == 80 and len({key[0] for key in directed}) == 25
+    for (source,target), coords in directed.items():
+        assert directed[target,source] == coords[::-1]
+    assert fetch("/api/v1/network", "POST", b"")[0] == 405
     status, mime, raw = fetch("/api/v1/route?from=37.7850,-122.4150&to=37.7850,-122.4070&algo=astar")
     assert status == 200 and mime == "application/json"
     assert len(json.loads(raw)["features"][0]["geometry"]["coordinates"]) >= 2
@@ -70,7 +83,7 @@ try:
     assert fetch("/unrecognized")[0] == 404
     status, mime, raw = fetch("/")
     assert status == 200 and mime == "text/html" and b"Rhumb" in raw
-    print("Native loopback listener: health, route, GPX, MVT, UI, isochrone, encoded coordinates, and ten error/method controls.")
+    print("Native loopback listener: health, 80 exact directed network edges, route, GPX, MVT, relocated UI, isochrone, encoded coordinates, and eleven error/method controls.")
 finally:
     if p.poll() is None:
         p.terminate()
@@ -79,3 +92,4 @@ finally:
         except subprocess.TimeoutExpired:
             p.kill()
             p.wait()
+    outside.cleanup()
