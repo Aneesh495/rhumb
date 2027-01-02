@@ -137,13 +137,15 @@ pub fn (p VehicleProfile) compute_traversal_ms(edge EdgeAttribute) u32 {
 		return infinity_weight // Impassable
 	}
 
-	mut speed_kph := if edge.speed_kph > 0.0 {
+	selected_speed := if edge.speed_kph > 0.0 {
 		edge.speed_kph
 	} else if edge.highway in p.default_speeds {
 		p.default_speeds[edge.highway]
 	} else {
 		20.0
 	}
+
+	mut speed_kph := f64(selected_speed)
 
 	// An absent edge speed uses a default; a configured speed or factor
 	// must be strictly positive and finite. The floor applies only to
@@ -156,7 +158,10 @@ pub fn (p VehicleProfile) compute_traversal_ms(edge EdgeAttribute) u32 {
 		if !(factor > 0.0 && f64(factor) <= max_finite_speed) {
 			return infinity_weight
 		}
-		speed_kph *= factor
+		// Two binary32 significands have at most 48 product bits.
+		// Promote both operands before multiplying to avoid double rounding
+		// at the eventual integer-millisecond boundary.
+		speed_kph *= f64(factor)
 		if !(speed_kph >= 0.0 && f64(speed_kph) <= max_finite_speed) {
 			return infinity_weight
 		}
@@ -166,7 +171,7 @@ pub fn (p VehicleProfile) compute_traversal_ms(edge EdgeAttribute) u32 {
 		speed_kph = 1.0
 	}
 
-	speed_mps := f64(speed_kph) * 1000.0 / 3600.0
+	speed_mps := speed_kph * 1000.0 / 3600.0
 	milliseconds := edge.length_m / speed_mps * 1000.0
 	// Comparisons also exclude NaN and infinity. Never cast an out-of-domain
 	// floating-point value to u32; the all-ones sentinel is not a finite cost.
