@@ -122,6 +122,12 @@ pub fn foot_profile() VehicleProfile {
 
 // compute_traversal_ms calculates edge traversal time in milliseconds for the given profile.
 pub fn (p VehicleProfile) compute_traversal_ms(edge EdgeAttribute) u32 {
+	// f32 speeds may be malformed even when the final division is finite.
+	// In particular, positive infinity otherwise gives a fake 1 ms edge.
+	max_finite_speed := f64(3.4028234663852886e38)
+	if !(f64(edge.speed_kph) >= -max_finite_speed && f64(edge.speed_kph) <= max_finite_speed) {
+		return infinity_weight
+	}
 	// Negative or NaN distance cannot produce a valid traversal time.
 	if !(edge.length_m >= 0.0) {
 		return infinity_weight
@@ -139,9 +145,21 @@ pub fn (p VehicleProfile) compute_traversal_ms(edge EdgeAttribute) u32 {
 		20.0
 	}
 
-	// Apply surface penalty
+	// An absent edge speed uses a default; a configured speed or factor
+	// must be strictly positive and finite. The floor applies only to
+	// valid values, not invalid inputs or an overflowing multiplication.
+	if !(speed_kph > 0.0 && f64(speed_kph) <= max_finite_speed) {
+		return infinity_weight
+	}
 	if edge.surface in p.surface_factors {
-		speed_kph *= p.surface_factors[edge.surface]
+		factor := p.surface_factors[edge.surface]
+		if !(factor > 0.0 && f64(factor) <= max_finite_speed) {
+			return infinity_weight
+		}
+		speed_kph *= factor
+		if !(speed_kph >= 0.0 && f64(speed_kph) <= max_finite_speed) {
+			return infinity_weight
+		}
 	}
 
 	if speed_kph < 1.0 {
