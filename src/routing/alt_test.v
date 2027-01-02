@@ -2,6 +2,7 @@ module routing
 
 import graph
 import core
+import math
 
 fn test_alt_preprocessing_and_routing() {
 	g := create_sample_grid_graph()
@@ -81,3 +82,39 @@ fn test_alt_handles_mismatched_and_malformed_landmark_dimensions() {
 	assert recovered.duration_ms == 2000
 }
 
+
+fn test_alt_profile_only_changes_and_invalid_surface() {
+	point := core.Coord{lat: 0.0, lon: 0.0}
+	mut b := graph.new_graph_builder()
+	for i in 0 .. 3 {
+		b.add_node(i64(i + 1), point, 0.0)
+	}
+	b.add_edge(0, 2, 100.0, 36.0, graph.HighwayClass.primary, graph.access_car,
+		graph.OnewayFlag.forward_only, graph.SurfaceType.asphalt, 'direct', [point, point])
+	b.add_edge(0, 1, 10.0, 36.0, graph.HighwayClass.primary, graph.access_car,
+		graph.OnewayFlag.forward_only, graph.SurfaceType.gravel, 'first', [point, point])
+	b.add_edge(1, 2, 10.0, 36.0, graph.HighwayClass.primary, graph.access_car,
+		graph.OnewayFlag.forward_only, graph.SurfaceType.gravel, 'second', [point, point])
+	g := b.build()
+	mut slow_factors := map[graph.SurfaceType]f32{}
+	slow_factors[graph.SurfaceType.gravel] = f32(0.01)
+	slow := graph.VehicleProfile{access_mask: graph.access_car, surface_factors: slow_factors}
+	fast := graph.VehicleProfile{access_mask: graph.access_car}
+	alt := preprocess_alt(&g, 3, slow)
+	assert (alt.query(&g, 0, 2, slow) or { panic('slow route missing') }).duration_ms == 10000
+	assert (alt.query(&g, 0, 2, fast) or { panic('fast route missing') }).duration_ms == 2000
+	for count in [-1, 0] {
+		none_alt := preprocess_alt(&g, count, fast)
+		assert none_alt.landmarks.len == 0
+		assert (none_alt.query(&g, 0, 2, fast) or { panic('fallback missing') }).duration_ms == 2000
+	}
+	mut invalid_factors := map[graph.SurfaceType]f32{}
+	invalid_factors[graph.SurfaceType.gravel] = f32(math.inf(1))
+	invalid := graph.VehicleProfile{access_mask: graph.access_car, surface_factors: invalid_factors}
+	result := alt.query(&g, 0, 2, invalid) or { panic('valid direct route missing') }
+	println('nonfinite surface route: ${result.duration_ms} ms; literal expected 10000 ms')
+	assert result.duration_ms == 10000
+	assert result.node_path == [u32(0), u32(2)]
+	direct := dijkstra_shortest_path(&g, 0, 2, invalid) or { panic('valid direct route missing') }
+	assert direct.duration_ms == 10000
+}
