@@ -25,6 +25,29 @@ fn bounded_priority(value i64) u32 {
 	return u32(value)
 }
 
+// Graph edges carry authoritative traversal lengths and optional speeds.
+// Geometric distance is only an A* lower bound when the actual integer
+ // potential satisfies the directed triangle inequality on every usable edge.
+fn valid_forward_potential(g &graph.Graph, profile graph.VehicleProfile, h []u32) bool {
+	for edge in g.edges {
+		cost := profile.compute_traversal_ms(edge)
+		if cost != graph.infinity_weight && u64(h[edge.source]) > u64(cost) + u64(h[edge.target]) {
+			return false
+		}
+	}
+	return true
+}
+
+fn valid_symmetric_potential(g &graph.Graph, profile graph.VehicleProfile, p []i64) bool {
+	for edge in g.edges {
+		cost := profile.compute_traversal_ms(edge)
+		if cost != graph.infinity_weight && p[edge.source] - p[edge.target] > i64(cost) {
+			return false
+		}
+	}
+	return true
+}
+
 // astar_shortest_path calculates the goal-directed optimal route from source to target using A* search.
 pub fn astar_shortest_path(g &graph.Graph, source u32, target u32, profile graph.VehicleProfile) ?RouteResult {
 	if int(source) >= g.node_count() || int(target) >= g.node_count() {
@@ -44,6 +67,13 @@ pub fn astar_shortest_path(g &graph.Graph, source u32, target u32, profile graph
 
 	num_nodes := g.node_count()
 	target_coord := g.nodes[target].coord
+	mut heuristic := []u32{len: num_nodes}
+	for i in 0 .. num_nodes {
+		heuristic[i] = astar_heuristic_ms(g.nodes[i].coord, target_coord)
+	}
+	if heuristic[target] != 0 || !valid_forward_potential(g, profile, heuristic) {
+		return dijkstra_shortest_path(g, source, target, profile)
+	}
 
 	mut g_score := []u32{len: num_nodes, init: graph.infinity_weight}
 	mut parent_edge := []u32{len: num_nodes, init: graph.infinity_weight}
@@ -51,7 +81,7 @@ pub fn astar_shortest_path(g &graph.Graph, source u32, target u32, profile graph
 
 	mut open_set := new_indexed_priority_queue(num_nodes)
 	g_score[source] = 0
-	h0 := astar_heuristic_ms(g.nodes[source].coord, target_coord)
+	h0 := heuristic[source]
 	open_set.push(source, h0)
 
 	mut found := false
@@ -80,7 +110,7 @@ pub fn astar_shortest_path(g &graph.Graph, source u32, target u32, profile graph
 				parent_edge[v] = e_id
 				parent_node[v] = u
 
-				h := astar_heuristic_ms(g.nodes[v].coord, target_coord)
+				h := heuristic[v]
 				f_score := graph.add_routing_cost(tentative_g, h)
 				open_set.decrease_key(v, f_score)
 			}
@@ -152,6 +182,10 @@ pub fn bidirectional_astar(g &graph.Graph, source u32, target u32, profile graph
 		h_t := i64(astar_heuristic_ms(g.nodes[i].coord, target_coord))
 		h_s := i64(astar_heuristic_ms(source_coord, g.nodes[i].coord))
 		p_f[i] = (h_t - h_s) / 2
+	}
+
+	if !valid_symmetric_potential(g, profile, p_f) {
+		return bidirectional_dijkstra(g, source, target, profile)
 	}
 
 	mut g_f := []u32{len: num_nodes, init: graph.infinity_weight}
