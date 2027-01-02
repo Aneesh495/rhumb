@@ -1,6 +1,7 @@
 module routing
 
 import graph
+import core
 
 fn test_alt_preprocessing_and_routing() {
 	g := create_sample_grid_graph()
@@ -24,3 +25,59 @@ fn test_alt_preprocessing_and_routing() {
 	assert res_alt.node_path[0] == 0
 	assert res_alt.node_path[res_alt.node_path.len - 1] == 8
 }
+
+
+fn alt_profile_fixture(detour_second f64, extra_node bool) graph.Graph {
+	point := core.Coord{lat: 0.0, lon: 0.0}
+	mut builder := graph.new_graph_builder()
+	count := if extra_node { 4 } else { 3 }
+	for i in 0 .. count {
+		builder.add_node(i64(i + 1), point, 0.0)
+	}
+	builder.add_edge(0, 2, 100.0, 36.0, graph.HighwayClass.primary, graph.access_car,
+		graph.OnewayFlag.forward_only, graph.SurfaceType.asphalt, 'direct', [point, point])
+	builder.add_edge(0, 1, 10.0, 36.0, graph.HighwayClass.primary, graph.access_car,
+		graph.OnewayFlag.forward_only, graph.SurfaceType.asphalt, 'first', [point, point])
+	builder.add_edge(1, 2, detour_second, 36.0, graph.HighwayClass.primary, graph.access_car,
+		graph.OnewayFlag.forward_only, graph.SurfaceType.asphalt, 'second', [point, point])
+	if extra_node {
+		builder.add_edge(2, 3, 10.0, 36.0, graph.HighwayClass.primary, graph.access_car,
+			graph.OnewayFlag.forward_only, graph.SurfaceType.asphalt, 'extended', [point, point])
+	}
+	return builder.build()
+}
+
+fn test_alt_revalidates_stale_directed_landmark_distances() {
+	car := graph.car_profile()
+	original := alt_profile_fixture(1000.0, false)
+	alt := preprocess_alt(&original, 3, car)
+	assert alt.heuristic_ms(1, 2) == 100000
+	// Same vertex IDs, changed authoritative traversal distance. The
+	// old target landmark bound would hide the now-cheaper detour.
+	current := alt_profile_fixture(10.0, false)
+	actual := alt.query(&current, 0, 2, car) or { panic('route missing') }
+	println('stale landmark: ${actual.duration_ms} ms; literal expected 2000 ms')
+	assert actual.duration_ms == 2000
+	assert actual.node_path == [u32(0), u32(1), u32(2)]
+	baseline := alt.query(&original, 0, 2, car) or { panic('original route missing') }
+	assert baseline.duration_ms == 10000
+}
+
+fn test_alt_handles_mismatched_and_malformed_landmark_dimensions() {
+	car := graph.car_profile()
+	original := alt_profile_fixture(10.0, false)
+	alt := preprocess_alt(&original, 3, car)
+	larger := alt_profile_fixture(10.0, true)
+	route := alt.query(&larger, 0, 3, car) or { panic('extended route missing') }
+	assert route.duration_ms == 3000
+	assert alt.heuristic_ms(0, 3) == 0
+	malformed := ALTRouter{
+		landmarks: [u32(0)]
+		dist_from_landmark: [[u32(0), u32(1000), u32(2000)]]
+		dist_to_landmark: [][]u32{}
+	}
+	assert malformed.heuristic_ms(0, 2) == 0
+	recovered := malformed.query(&original, 0, 2, car) or { panic('fallback missing') }
+	assert recovered.duration_ms == 2000
+}
+
