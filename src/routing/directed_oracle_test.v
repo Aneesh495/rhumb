@@ -122,3 +122,30 @@ fn test_directed_graph_oracle_for_contraction_hierarchies() {
 	}
 	println('directed oracle: 720 contraction hierarchy comparisons')
 }
+
+fn test_astar_validates_heuristic_against_actual_edge_costs() {
+	// A synthetic imported shortcut has a short authoritative length despite
+	// a distant displayed vertex. Geometric heuristics cannot assume the
+	// coordinates bound traversal time without validating that condition.
+	mut b := graph.new_graph_builder()
+	coords := [core.Coord{lat: 0.0, lon: 0.0}, core.Coord{lat: 0.0, lon: 0.001},
+		core.Coord{lat: 0.0, lon: 1.0}]
+	for i, pos in coords {
+		b.add_node(i64(i + 1), pos, 0.0)
+	}
+	b.add_edge(0, 1, 100.0, 36.0, graph.HighwayClass.primary, graph.access_car,
+		graph.OnewayFlag.forward_only, graph.SurfaceType.asphalt, 'direct', [coords[0], coords[1]])
+	b.add_edge(0, 2, 10.0, 36.0, graph.HighwayClass.primary, graph.access_car,
+		graph.OnewayFlag.forward_only, graph.SurfaceType.asphalt, 'short1', [coords[0], coords[2]])
+	b.add_edge(2, 1, 10.0, 36.0, graph.HighwayClass.primary, graph.access_car,
+		graph.OnewayFlag.forward_only, graph.SurfaceType.asphalt, 'short2', [coords[2], coords[1]])
+	g := b.build()
+	car := graph.car_profile()
+	d := dijkstra_shortest_path(&g, 0, 1, car) or { panic('Dijkstra reference missing') }
+	a := astar_shortest_path(&g, 0, 1, car) or { panic('A* route missing') }
+	bi := bidirectional_astar(&g, 0, 1, car) or { panic('bidirectional A* route missing') }
+	println('shortcut distances: ${d.duration_ms} ${a.duration_ms} ${bi.duration_ms}')
+	assert d.duration_ms == 2000
+	assert a.duration_ms == 2000 && a.node_path == [u32(0), u32(2), u32(1)]
+	assert bi.duration_ms == 2000 && bi.node_path == a.node_path
+}
