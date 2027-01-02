@@ -16,7 +16,7 @@ pub fn preprocess_alt(g &graph.Graph, num_landmarks int, profile graph.VehiclePr
 	num_nodes := g.node_count()
 	k := if num_landmarks > num_nodes { num_nodes } else { num_landmarks }
 
-	if k == 0 || num_nodes == 0 {
+	if k <= 0 || num_nodes == 0 {
 		return ALTRouter{
 			landmarks: []u32{}
 			dist_from_landmark: [][]u32{}
@@ -72,6 +72,15 @@ pub fn preprocess_alt(g &graph.Graph, num_landmarks int, profile graph.VehiclePr
 
 // heuristic_ms evaluates the triangle inequality lower bound across all precomputed landmarks.
 pub fn (alt &ALTRouter) heuristic_ms(u u32, target u32) u32 {
+	if alt.dist_from_landmark.len != alt.landmarks.len || alt.dist_to_landmark.len != alt.landmarks.len {
+		return 0
+	}
+	for i in 0 .. alt.landmarks.len {
+		if int(u) >= alt.dist_from_landmark[i].len || int(target) >= alt.dist_from_landmark[i].len
+			|| int(u) >= alt.dist_to_landmark[i].len || int(target) >= alt.dist_to_landmark[i].len {
+			return 0
+		}
+	}
 	mut max_h := u32(0)
 
 	for i in 0 .. alt.landmarks.len {
@@ -117,13 +126,33 @@ pub fn (alt &ALTRouter) query(g &graph.Graph, source u32, target u32, profile gr
 	}
 
 	num_nodes := g.node_count()
+	// Landmark tables are mutable and may have been prepared against a
+	// different topology or vehicle profile. Verify the actual integer
+	// potential once for this query, falling back to exact Dijkstra if
+	// the tables cannot certify a consistent lower bound.
+	if alt.landmarks.len != alt.dist_from_landmark.len || alt.landmarks.len != alt.dist_to_landmark.len {
+		return dijkstra_shortest_path(g, source, target, profile)
+	}
+	for i in 0 .. alt.landmarks.len {
+		if int(alt.landmarks[i]) >= num_nodes || alt.dist_from_landmark[i].len != num_nodes
+			|| alt.dist_to_landmark[i].len != num_nodes {
+			return dijkstra_shortest_path(g, source, target, profile)
+		}
+	}
+	mut heuristic := []u32{len: num_nodes}
+	for i in 0 .. num_nodes {
+		heuristic[i] = alt.heuristic_ms(u32(i), target)
+	}
+	if heuristic[target] != 0 || !valid_forward_potential(g, profile, heuristic) {
+		return dijkstra_shortest_path(g, source, target, profile)
+	}
 	mut g_score := []u32{len: num_nodes, init: graph.infinity_weight}
 	mut parent_edge := []u32{len: num_nodes, init: graph.infinity_weight}
 	mut parent_node := []u32{len: num_nodes, init: graph.infinity_weight}
 
 	mut open_set := new_indexed_priority_queue(num_nodes)
 	g_score[source] = 0
-	h0 := alt.heuristic_ms(source, target)
+	h0 := heuristic[source]
 	open_set.push(source, h0)
 
 	mut found := false
@@ -152,7 +181,7 @@ pub fn (alt &ALTRouter) query(g &graph.Graph, source u32, target u32, profile gr
 				parent_edge[v] = e_id
 				parent_node[v] = u
 
-				h := alt.heuristic_ms(v, target)
+				h := heuristic[v]
 				f_score := graph.add_routing_cost(tentative_g, h)
 				open_set.decrease_key(v, f_score)
 			}
