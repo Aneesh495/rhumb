@@ -44,3 +44,17 @@ fn test_profile_rejects_invalid_speed_and_surface_costs() {
 	slow := VehicleProfile{access_mask: access_car, surface_factors: factors}
 	assert slow.compute_traversal_ms(edge) == 360000 // valid sub-1 km/h speed floor
 }
+
+fn test_profile_rounds_cost_only_after_binary32_speed_factor_product() {
+	// Exact binary32 factors are promoted before multiplying. The
+	// independently selected lengths straddle an integer millisecond.
+	mut factors := map[SurfaceType]f32{}
+	factors[SurfaceType.gravel] = f32(0.4)
+	profile := VehicleProfile{access_mask: access_car, surface_factors: factors}
+	edge := EdgeAttribute{length_m: 2.0000000498023227, speed_kph: 18.0, highway: HighwayClass.primary, access: access_car, surface: SurfaceType.gravel}
+	assert profile.compute_traversal_ms(edge) == u32(1000)
+	factors[SurfaceType.gravel] = f32(0.3)
+	reverse := VehicleProfile{access_mask: access_car, surface_factors: factors}
+	other := EdgeAttribute{length_m: 1.5000000446046442, speed_kph: 18.0, highway: HighwayClass.primary, access: access_car, surface: SurfaceType.gravel}
+	assert reverse.compute_traversal_ms(other) == u32(999)
+}
